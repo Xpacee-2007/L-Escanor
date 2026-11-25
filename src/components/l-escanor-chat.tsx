@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Sun,
   Trash2,
+  WandSparkles,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -227,6 +228,8 @@ const inputRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 const speechBaseTextRef = useRef("");
 const [isListening, setIsListening] = useState(false);
+const [builderOpen, setBuilderOpen] = useState(false);
+const [builderDraft, setBuilderDraft] = useState("");
 const toggleVoiceInput = useCallback(() => {
   console.log("MIC BUTTON CLICKED");
   if (recognitionRef.current) {
@@ -854,7 +857,64 @@ const handleApproval = useCallback(
 
       <div className="shrink-0 px-4 pb-4 md:px-8 md:pb-6">
   <div className="mx-auto max-w-3xl">
-        <div className="mb-3 rounded-xl border border-border bg-card p-3">
+    
+    <div className="mb-3">
+      <div className="flex justify-end">
+        <Button type="button" size="sm" variant="outline" aria-label="Prompt Builder"
+          onClick={() => setBuilderOpen((open) => !open)}>
+          <WandSparkles className="mr-2 size-4" /> Prompt Builder
+        </Button>
+      </div>
+      {builderOpen && (
+        <div className="mt-3 space-y-3 rounded-xl border border-solar/30 bg-card p-4">
+          <div>
+            <h3 className="font-display font-bold">Prompt Builder</h3>
+            <p className="text-xs text-muted-foreground">Turn a rough idea into a structured prompt. Runs locally without AI tokens.</p>
+          </div>
+          <textarea
+            value={builderDraft}
+            onChange={(event) => setBuilderDraft(event.target.value)}
+            placeholder="Describe what you want the AI to do..."
+            className="min-h-28 w-full resize-y rounded-md border border-border bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm"
+              onClick={() => { setBuilderOpen(false); setBuilderDraft(""); }}>
+              Cancel
+            </Button>
+            <Button type="button" size="sm" variant="solar"
+              disabled={!builderDraft.trim()}
+              onClick={() => {
+                const idea = builderDraft.trim();
+                const structuredPrompt = [
+                  "Act as a knowledgeable and capable assistant.",
+                  "",
+                  "OBJECTIVE:",
+                  idea,
+                  "",
+                  "INSTRUCTIONS:",
+                  "- Understand the objective before answering.",
+                  "- Break complex work into clear, logical steps.",
+                  "- State assumptions when information is missing.",
+                  "- Prioritize accuracy, relevance, and clarity.",
+                  "",
+                  "EXPECTED OUTPUT:",
+                  "- Provide a well-structured, actionable response.",
+                  "- Include examples where useful.",
+                  "- Avoid unnecessary repetition and unsupported claims."
+                ].join("\n");
+                promptController.textInput.setInput(structuredPrompt);
+                setBuilderOpen(false);
+                setBuilderDraft("");
+                toast.success("Structured prompt added to chat");
+              }}>
+              <WandSparkles className="mr-2 size-4" /> Build prompt
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+    <div className="mb-3 rounded-xl border border-border bg-card p-3">
       <p className="mb-2 text-xs font-bold tracking-wider text-muted-foreground">
         L-ESCANOR VOICE AUDITION · GOOGLE UK ENGLISH MALE
       </p>
