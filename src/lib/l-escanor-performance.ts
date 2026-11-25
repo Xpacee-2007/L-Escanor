@@ -1,0 +1,73 @@
+
+import type { RouteMetadata } from "./l-escanor-types";
+
+const STORAGE_KEY = "l-escanor-performance-v1";
+const MAX_RECORDS = 500;
+
+export type PerformanceRecord = {
+  id: string;
+  timestamp: number;
+  route: RouteMetadata["path"];
+  task: RouteMetadata["task"] | "unknown";
+  complexity: RouteMetadata["complexity"] | "unknown";
+  routingConfidence: number;
+  routeReason: string;
+  latencyMs: number;
+  estimatedInputTokens: number;
+  estimatedTokensAvoided: number;
+};
+
+export function readPerformanceRecords(): PerformanceRecord[] {
+  if (typeof window === "undefined") return [];
+
+  try {
+    const saved = JSON.parse(
+      window.localStorage.getItem(STORAGE_KEY) ?? "[]",
+    ) as Partial<PerformanceRecord>[];
+
+    if (!Array.isArray(saved)) return [];
+
+    return saved.map((record) => ({
+      ...record,
+      id: record.id ?? crypto.randomUUID(),
+      timestamp: record.timestamp ?? Date.now(),
+      route: record.route ?? "Local Qwen 2.5 7B",
+      task: record.task ?? "unknown",
+      complexity: record.complexity ?? "unknown",
+      routingConfidence: record.routingConfidence ?? 0,
+      routeReason: record.routeReason ?? "Reason not recorded",
+      latencyMs: record.latencyMs ?? 0,
+      estimatedInputTokens: record.estimatedInputTokens ?? 0,
+      estimatedTokensAvoided: record.estimatedTokensAvoided ?? 0,
+    })) as PerformanceRecord[];
+  } catch {
+    return [];
+  }
+}
+
+export function recordPerformance(
+  metadata: RouteMetadata,
+): PerformanceRecord | null {
+  if (typeof window === "undefined") return null;
+
+  const record: PerformanceRecord = {
+    id: crypto.randomUUID(),
+    timestamp: Date.now(),
+    route: metadata.path,
+    task: metadata.task ?? "unknown",
+    complexity: metadata.complexity ?? "unknown",
+    routingConfidence: metadata.routingConfidence ?? 0,
+    routeReason: metadata.routeReason ?? "Reason not recorded",
+    latencyMs: metadata.latencyMs,
+    estimatedInputTokens: metadata.estimatedInputTokens ?? 0,
+    estimatedTokensAvoided: metadata.tokensAvoided,
+  };
+
+  try {
+    const records = [...readPerformanceRecords(), record].slice(-MAX_RECORDS);
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    return record;
+  } catch {
+    return null;
+  }
+}

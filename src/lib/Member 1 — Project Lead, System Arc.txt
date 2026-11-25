@@ -1,0 +1,398 @@
+Member 1 — Project Lead, System Architecture & Core AI Integration
+Your advanced viva preparation
+This is the most important preparation because you need to understand the entire L-Escanor system, not just one module.
+
+The examiner may ask you questions from any phase, challenge your architecture, compare your project with ChatGPT or Gemini, or ask you to explain exactly what you implemented.
+
+Your objective is to demonstrate three things:
+1. You understand why L-Escanor was created.
+2. You understand how its architecture works.
+3. You can distinguish implemented features from future improvements.
+
+1. Your opening introduction
+Memorise the structure, not every word.
+"Good morning. Our project is L-Escanor, an independent orchestration and resource-optimization layer for heterogeneous AI models.
+
+The main idea behind this project is that AI models are becoming increasingly powerful, but using them efficiently is still a challenge.
+
+Different tasks require different levels of intelligence, resources, and processing. Using an expensive or powerful model for every task can create unnecessary resource consumption.
+
+L-Escanor aims to address this problem by analysing user requests, selecting suitable processing routes, managing token usage, integrating local AI, and supporting tool execution.
+
+It is not a new foundation model. It is a layer designed to coordinate AI models and resources more efficiently."
+
+2. Understand your complete architecture
+USER INTERFACE
+
+React + TypeScript chat interface
+
+REQUEST ANALYSIS
+
+Task identification, complexity and input analysis
+
+L-ESCANOR ORCHESTRATION LAYER
+
+Routing • Resource management • Tool coordination
+
+Local AI
+
+Ollama + Qwen 2.5 7B
+
+
+Specialized tools
+
+Calculator, converter, analyzer
+
+
+
+RESPONSE + USAGE ANALYTICS
+
+Result delivery and usage monitoring
+
+
+Conceptual architecture. Only demonstrate integrations and modules that are present and working in the submitted build.
+Explain each layer
+Component	What it does
+User interface	Accepts user requests and displays responses
+Request analysis	Understands the type and complexity of the task
+Orchestration layer	Coordinates the processing route
+Local AI	Processes suitable requests using a local model
+Tools	Performs specialized operations
+Analytics	Tracks usage and token information
+
+
+3. Your most important viva questions
+A. Project fundamentals
+Q1. What is L-Escanor?
+
+L-Escanor is an independent AI orchestration and resource-optimization layer that coordinates AI models and tools to process user requests efficiently.
+
+Q2. Why did you choose this project?
+
+We chose this project because AI usage is increasing, but using large models for every task may consume unnecessary tokens, processing resources, time, and money.
+
+Q3. What problem does L-Escanor solve?
+
+It addresses inefficient AI resource usage by introducing request analysis, routing, local AI integration, tool execution, and usage monitoring.
+
+Q4. Is L-Escanor an AI model?
+
+No. L-Escanor is not a foundation model. It is an orchestration layer that coordinates existing models and tools.
+
+Q5. What does heterogeneous AI models mean?
+
+It means different AI models with different capabilities, architectures, sizes, and resource requirements.
+
+Q6. Why is orchestration important?
+
+Orchestration helps coordinate different models, tools, and processing steps through one system.
+B. Technical architecture
+Q7. What technology stack did you use?
+
+The project uses React, TypeScript, TanStack Start and Router, Vite, the AI SDK, and Ollama with Qwen 2.5 7B for local inference.
+
+Q8. Why did you choose React?
+
+React helps build a component-based, interactive user interface.
+
+Q9. Why TypeScript?
+
+TypeScript adds static type checking, helping identify certain errors during development and making code easier to maintain.
+
+Q10. What is Ollama?
+
+Ollama is a runtime that allows users to run supported AI models locally on their computers.
+
+Q11. What is Qwen 2.5 7B?
+
+It is a language model in the Qwen 2.5 family with approximately seven billion parameters.
+
+Q12. What does 7B mean?
+
+7B means approximately seven billion model parameters. Parameters are numerical values learned during model training.
+
+Q13. What is inference?
+
+Inference is the process of using an already-trained AI model to generate an output from an input.
+
+Q14. What is the difference between training and inference?
+
+Training adjusts model parameters using data. Inference uses the trained model to generate responses.
+C. Routing and optimization
+Q15. What is AI model routing?
+
+AI model routing is the process of selecting an appropriate model or processing component for a particular request.
+
+Q16. What is deterministic routing?
+
+Deterministic routing uses predefined rules to decide where a request should go. Given the same relevant input and conditions, it follows the same decision logic.
+
+Q17. Is L-Escanor's routing fully intelligent or adaptive?
+
+The current implementation includes deterministic routing and local model selection. More advanced adaptive routing based on historical performance and continuous optimization is a planned improvement, not something we should claim as fully implemented.
+
+Q18. Why not use Qwen for every task?
+
+Some tasks, such as supported calculations and unit conversions, can be handled by specialized tools. Using a language model for every operation may introduce unnecessary inference and latency.
+
+Q19. What is a fallback mechanism?
+
+A fallback mechanism provides an alternative processing route when the preferred route cannot complete a request.
+
+Q20. What is routing confidence?
+
+It is a value representing the routing system's confidence in its route decision. It does not mean that the generated answer is factually accurate.
+D. Token management
+Q21. What is a token?
+
+A token is a unit of text processed by a language model. It can represent a word, part of a word, punctuation, or another text unit.
+
+Q22. Why are tokens important?
+
+Tokens affect model input and output limits, processing requirements, and API costs when using providers that charge based on token consumption.
+
+Q23. How is API token cost calculated?
+\[
+\text{Cost} =
+\frac{\text{Input Tokens}\times\text{Input Rate}}{1,000,000}
++
+\frac{\text{Output Tokens}\times\text{Output Rate}}{1,000,000}
+\]
+
+The actual rates depend on the provider and model.
+
+Q24. Does local AI mean completely free AI?
+
+No. Local AI can avoid per-token cloud API charges, but it still uses hardware, electricity, memory, and processing resources.
+
+Q25. Does L-Escanor guarantee token reduction?
+
+No. It is designed to improve resource efficiency, but actual savings must be demonstrated through controlled benchmarking against a baseline.
+
+4. Difficult examiner questions
+These are the questions you should spend extra time understanding.
+
+Q26. How is L-Escanor different from ChatGPT, Claude, or Gemini?
+
+"ChatGPT, Claude, and Gemini are AI products and model ecosystems. L-Escanor is designed as an independent orchestration layer that coordinates models and tools. It focuses on resource management and routing rather than developing another foundation model."
+
+Q27. Why would someone need L-Escanor if ChatGPT already exists?
+
+"An orchestration layer can be useful when users want control over which models and tools process their requests. L-Escanor explores this by combining local AI, specialized tools, and usage monitoring."
+
+Q28. What is the biggest technical challenge in this project?
+
+"One major challenge was integrating different application components, especially local model inference, routing, tool execution, and the user interface, while maintaining reliable communication between them."
+
+Q29. What happens if Ollama is unavailable?
+
+"The local inference request can fail. The application should handle the error and communicate that the model is unavailable. A fallback route can help where it is configured and supported."
+
+Q30. Why did you use a local model instead of only cloud APIs?
+
+"Local models provide more control over inference and can reduce dependence on external API services. They also avoid per-token cloud inference charges, although they still require local computing resources."
+
+Q31. Does local AI guarantee privacy?
+
+"No. Local processing can reduce the need to send prompts to external model providers, but privacy also depends on the application, logs, network connections, and other integrations."
+
+Q32. What is the limitation of Qwen 2.5 7B?
+
+"It is a relatively small model compared with many larger models. It may have limitations in reasoning, accuracy, context handling, and complex tasks. Its performance also depends on the available hardware."
+
+Q33. How will you prove that L-Escanor is better?
+
+"We need controlled experiments comparing it with suitable baselines. We can measure token consumption, API cost, response quality, and latency across the same tasks. We should not claim improvements without measured results."
+
+Q34. What is the future scope of L-Escanor?
+
+"Future improvements include advanced adaptive routing, integration with more AI providers, improved optimization, expanded agent capabilities, multimodal processing, and voice-based interaction."
+
+Q35. What is the most important contribution of this project?
+
+"The main contribution is the design and implementation of an independent orchestration layer that combines request routing, token monitoring, local AI, and tool execution in one application."
+
+5. Know your implementation status
+This is critical. An examiner may ask you to demonstrate any feature.
+Phase / capability	Status to communicate
+Phase 1 — Token management and dashboard	Implemented; explain only verified dashboard functions
+Phase 2 — Deterministic routing	Implemented
+Phase 3 — Agentic tools and approval workflow	Implemented
+Phase 4 — Multimodal interaction	Some capabilities implemented; demonstrate verified features
+Phase 5 — Adaptive optimization	Do not claim complete without verification
+Phase 6 — JARVIS-style assistant	Future scope / postponed
+
+Three statements you must never confuse:
+- Implemented: The feature exists and works in the current application.
+- Partially implemented: Some functionality exists, but the complete planned feature is not finished.
+- Proposed: It is an architectural idea or future development, not a completed feature.
+
+6. Questions about your personal contribution
+These questions are especially likely because you are presenting as the project lead.
+
+Q. What was your role in the project?
+
+"I led the technical development and worked on the core application architecture, AI integration, routing, and implementation of the major system modules."
+
+Q. Did you build your own AI model?
+
+"No. I integrated an existing model, Qwen 2.5 7B, through Ollama. Our contribution is the orchestration software, not training a new foundation model."
+
+Q. Did you develop everything from scratch?
+
+"We used existing frameworks and libraries for the application infrastructure and AI integration. The orchestration logic and project-specific functionality were developed as part of L-Escanor."
+
+Q. What would you improve if you had more time?
+
+"I would improve adaptive routing, add more provider integrations, conduct systematic benchmarks, and strengthen the optimization engine using measured performance data."
+
+Q. What did you learn from the project?
+
+"I learned how to integrate local AI models into a full-stack application, design routing logic, build tool execution workflows, manage application state, and handle failures across different system components."
+
+7. Your live demonstration plan
+Do not attempt to demonstrate everything. A controlled demonstration is better than a long, unreliable one.
+Suggested demo sequence
+5–7 minutes
+
+1. Introduce the interface
+   
+   Open L-Escanor and explain the main chat interface.
+2. Demonstrate local AI
+   
+   Ask a general question and explain how the local Qwen model processes it.
+3. Demonstrate routing
+   
+   Ask a supported calculation and explain why a specialized tool can handle it.
+4. Demonstrate agent execution
+   
+   Show the calculator, unit converter, or text analyzer.
+5. Demonstrate approval controls
+   
+   If appropriate, show the approval and rejection workflow.
+6. Show token analytics
+   
+   Explain the usage information available in the dashboard.
+7. Finish with the architecture
+   
+   Explain how the components work together.
+
+Prepare a backup explanation in case the local model takes too long to respond or the network is unavailable. Do not claim a feature worked live if it did not.
+
+8. Final advanced knowledge test
+This test is harder than the teammates' quizzes. Try answering without looking at the preparation above.
+Project lead assessment
+0/10 answered
+
+1. What is the primary identity of L-Escanor?
+
+A new foundation model
+
+An independent orchestration layer
+
+A replacement for Ollama
+
+
+
+2. What does deterministic routing mean?
+
+Routing based on predefined rules
+
+Routing that always uses the biggest model
+
+Routing that trains itself continuously
+
+
+
+3. What does Qwen 2.5 7B's 7B represent?
+
+Seven billion users
+
+Seven billion parameters approximately
+
+Seven billion tokens per request
+
+
+
+4. Which is a valid optimization evaluation metric?
+
+Screen brightness
+
+Token consumption and response quality
+
+Number of application icons
+
+
+
+5. Does a high routing confidence prove an answer is correct?
+
+Yes, always
+
+No, it reflects confidence in route selection
+
+Only for local models
+
+
+
+6. What is the purpose of a fallback route?
+
+To handle failure of the preferred route
+
+To increase token consumption
+
+To retrain the model
+
+
+
+7. Does local inference have zero resource cost?
+
+Yes
+
+No, it uses hardware and electricity
+
+Only when using Qwen
+
+
+
+8. How should you claim optimization results?
+
+Use estimated savings as proven results
+
+Use controlled benchmark measurements
+
+Claim 100% savings
+
+
+
+9. What is the main difference between a tool and a model?
+
+A tool performs a defined operation; a model generates predictions or responses
+
+They are always identical
+
+A tool is always a larger AI model
+
+
+
+10. What should you say about unfinished adaptive routing?
+
+It is fully implemented
+
+It is a planned improvement unless verified complete
+
+It is unnecessary to explain
+
+
+Submit answers
+9. The ten things you must know without hesitation
+1. What L-Escanor is.
+2. What problem it solves.
+3. Why it is not a foundation model.
+4. How the architecture works.
+5. What deterministic routing means.
+6. How Ollama and Qwen 2.5 7B work together.
+7. How token management works.
+8. How agent tools and permissions work.
+9. What is implemented versus proposed.
+10. How you will prove the system's effectiveness through benchmarks.
+My recommendation: As project lead, don't memorise 50 answers. Understand the architecture deeply enough that you can answer an unfamiliar question by explaining how the system actually works.
