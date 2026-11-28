@@ -1,5 +1,6 @@
-export type TaskType =
-  "arithmetic" | "unit-conversion" | "coding" | "writing" | "reasoning" | "general";
+import type { RouteTaskType } from "./l-escanor-types";
+
+export type TaskType = RouteTaskType;
 
 export type TaskComplexity = "low" | "medium" | "high";
 
@@ -12,7 +13,11 @@ export type RouteDecision = {
   routingConfidence: number;
 };
 
-export function classifyTask(prompt: string): TaskType {
+export function classifyTask(prompt: string, hasImages = false): TaskType {
+  if (hasImages) {
+    return "image-understanding";
+  }
+
   const text = prompt.trim().toLowerCase();
 
   if (
@@ -28,6 +33,7 @@ export function classifyTask(prompt: string): TaskType {
   ) {
     return "arithmetic";
   }
+
   if (
     /\b(code|coding|debug|debugging|program|programming|function|typescript|javascript|python|compile|compiler|stack trace|runtime error|syntax error|crash|exception|bug|variable|api)\b/i.test(
       text,
@@ -35,6 +41,27 @@ export function classifyTask(prompt: string): TaskType {
   ) {
     return "coding";
   }
+
+  if (
+    /\b(translate|translation|into\s+(?:spanish|french|german|hindi|japanese|chinese))\b/i.test(
+      text,
+    )
+  ) {
+    return "translation";
+  }
+
+  if (/\b(summarize|summary|tldr|tl;dr|condense|key takeaways)\b/i.test(text)) {
+    return "summarization";
+  }
+
+  if (/\b(improve|rewrite|recheck|refine|polish)\s+(?:this\s+)?prompt\b/i.test(text)) {
+    return "prompt-improvement";
+  }
+
+  if (/\b(analyze|analyse|count|number of)\b.*\b(words|characters|lines|text)\b/i.test(text)) {
+    return "text-analysis";
+  }
+
   if (
     /\b(compare|comparison|comparisons|analyze|analysis|analyse|evaluate|evaluation|trade-off|tradeoffs|prove|derive|reason|reasoning|discuss|assess|contrast|advantages|disadvantages)\b/i.test(
       text,
@@ -47,7 +74,7 @@ export function classifyTask(prompt: string): TaskType {
     return "reasoning";
   }
 
-  if (/\b(write|rewrite|draft|summarize|proofread|email|essay|story)\b/i.test(text)) {
+  if (/\b(write|rewrite|draft|proofread|email|essay|story)\b/i.test(text)) {
     return "writing";
   }
 
@@ -76,14 +103,20 @@ export function estimateRoutingConfidence(
     return 0.95;
   }
 
-  // Keyword-based categories are less certain.
+  if (task === "image-understanding") return 0.95;
+
   const signals: Record<TaskType, RegExp> = {
     arithmetic: /\b(calculate|compute|what is)\b/i,
     "unit-conversion": /\b(convert|conversion)\b/i,
     coding: /\b(code|coding|debug|program|python|javascript|typescript|bug|api)\b/i,
-    writing: /\b(write|rewrite|draft|summarize|proofread|email|essay|story)\b/i,
+    writing: /\b(write|rewrite|draft|proofread|email|essay|story)\b/i,
     reasoning:
       /\b(compare|analyze|analyse|evaluate|prove|derive|reason|discuss|explain|why|how)\b/i,
+    summarization: /\b(summarize|summary|tldr|tl;dr|condense)\b/i,
+    translation: /\b(translate|translation)\b/i,
+    "text-analysis": /\b(analyze|analyse|count|words|characters|lines)\b/i,
+    "image-understanding": /./,
+    "prompt-improvement": /\b(improve|recheck|refine|polish)\b/i,
     general: /./,
   };
 
@@ -115,7 +148,13 @@ export function estimateComplexity(
     return "high";
   }
 
-  if (mediumComplexitySignals || words > 25 || task === "coding" || task === "reasoning") {
+  if (
+    mediumComplexitySignals ||
+    words > 25 ||
+    task === "coding" ||
+    task === "reasoning" ||
+    task === "image-understanding"
+  ) {
     return "medium";
   }
 

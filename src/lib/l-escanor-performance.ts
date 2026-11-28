@@ -1,4 +1,4 @@
-import type { RouteMetadata } from "./l-escanor-types";
+import type { FallbackAttemptRecord, RouteMetadata } from "./l-escanor-types";
 
 const STORAGE_KEY = "l-escanor-performance-v1";
 const MAX_RECORDS = 500;
@@ -6,7 +6,12 @@ const MAX_RECORDS = 500;
 export type PerformanceRecord = {
   id: string;
   timestamp: number;
+  level: RouteMetadata["level"];
   route: RouteMetadata["path"];
+  provider: RouteMetadata["provider"] | "unknown";
+  modelId?: string;
+  locality?: RouteMetadata["locality"];
+  pricingTier?: RouteMetadata["pricingTier"];
   task: RouteMetadata["task"] | "unknown";
   complexity: RouteMetadata["complexity"] | "unknown";
   routingConfidence: number;
@@ -18,6 +23,8 @@ export type PerformanceRecord = {
   measuredOutputTokens?: number;
   measuredTotalTokens?: number;
   tokenUsageSource?: "measured" | "estimated";
+  fallbackAttempts?: FallbackAttemptRecord[];
+  estimatedCostUsd?: number | null;
 };
 
 export function readPerformanceRecords(): PerformanceRecord[] {
@@ -34,7 +41,9 @@ export function readPerformanceRecords(): PerformanceRecord[] {
       ...record,
       id: record.id ?? crypto.randomUUID(),
       timestamp: record.timestamp ?? Date.now(),
-      route: record.route ?? "Local Qwen 2.5 7B",
+      level: record.level ?? (record.route === "Deterministic" ? "L0" : "L1"),
+      route: record.route ?? "Unknown",
+      provider: record.provider ?? "unknown",
       task: record.task ?? "unknown",
       complexity: record.complexity ?? "unknown",
       routingConfidence: record.routingConfidence ?? 0,
@@ -42,6 +51,11 @@ export function readPerformanceRecords(): PerformanceRecord[] {
       latencyMs: record.latencyMs ?? 0,
       estimatedInputTokens: record.estimatedInputTokens ?? 0,
       estimatedTokensAvoided: record.estimatedTokensAvoided ?? 0,
+      ...(typeof record.modelId === "string" ? { modelId: record.modelId } : {}),
+      ...(record.locality === "local" || record.locality === "cloud"
+        ? { locality: record.locality }
+        : {}),
+      ...(record.pricingTier ? { pricingTier: record.pricingTier } : {}),
       ...(typeof record.measuredInputTokens === "number"
         ? { measuredInputTokens: record.measuredInputTokens }
         : {}),
@@ -53,6 +67,12 @@ export function readPerformanceRecords(): PerformanceRecord[] {
         : {}),
       ...(record.tokenUsageSource === "measured" || record.tokenUsageSource === "estimated"
         ? { tokenUsageSource: record.tokenUsageSource }
+        : {}),
+      ...(Array.isArray(record.fallbackAttempts)
+        ? { fallbackAttempts: record.fallbackAttempts }
+        : {}),
+      ...(record.estimatedCostUsd !== undefined
+        ? { estimatedCostUsd: record.estimatedCostUsd }
         : {}),
     })) as PerformanceRecord[];
   } catch {
@@ -66,7 +86,9 @@ export function recordPerformance(metadata: RouteMetadata): PerformanceRecord | 
   const record: PerformanceRecord = {
     id: crypto.randomUUID(),
     timestamp: Date.now(),
+    level: metadata.level,
     route: metadata.path,
+    provider: metadata.provider ?? "unknown",
     task: metadata.task ?? "unknown",
     complexity: metadata.complexity ?? "unknown",
     routingConfidence: metadata.routingConfidence ?? 0,
@@ -74,6 +96,9 @@ export function recordPerformance(metadata: RouteMetadata): PerformanceRecord | 
     latencyMs: metadata.latencyMs,
     estimatedInputTokens: metadata.estimatedInputTokens ?? 0,
     estimatedTokensAvoided: metadata.tokensAvoided,
+    ...(metadata.modelId !== undefined ? { modelId: metadata.modelId } : {}),
+    ...(metadata.locality !== undefined ? { locality: metadata.locality } : {}),
+    ...(metadata.pricingTier !== undefined ? { pricingTier: metadata.pricingTier } : {}),
     ...(metadata.measuredInputTokens !== undefined
       ? { measuredInputTokens: metadata.measuredInputTokens }
       : {}),
@@ -86,6 +111,12 @@ export function recordPerformance(metadata: RouteMetadata): PerformanceRecord | 
     ...(metadata.tokenUsageSource !== undefined
       ? { tokenUsageSource: metadata.tokenUsageSource }
       : {}),
+    ...(metadata.fallbackAttempts !== undefined
+      ? { fallbackAttempts: metadata.fallbackAttempts }
+      : {}),
+    ...(metadata.estimatedCostUsd !== undefined
+      ? { estimatedCostUsd: metadata.estimatedCostUsd }
+      : {}),
   };
 
   try {
@@ -95,4 +126,27 @@ export function recordPerformance(metadata: RouteMetadata): PerformanceRecord | 
   } catch {
     return null;
   }
+}
+
+export function getHistoricalModelStats(): Array<{
+  modelId: string;
+  avgLatencyMs: number;
+  sampleCount: number;
+}> {
+  const records = readPerformanceRecords();
+  const grouped = new Map<string, { totalLatency: number; count: number }>();
+
+  for (const record of records) {
+    if (!record.modelId || record.latencyMs <= 0) continue;
+    const entry = grouped.get(record.modelId) ?? { totalLatency: 0, count: 0 };
+    entry.totalLatency += record.latencyMs;
+    entry.count += 1;
+    grouped.set(record.modelId, entry);
+  }
+
+  return Array.from(grouped.entries()).map(([modelId, entry]) => ({
+    modelId,
+    avgLatencyMs: Math.round(entry.totalLatency / entry.count),
+    sampleCount: entry.count,
+  }));
 }

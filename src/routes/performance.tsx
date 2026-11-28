@@ -20,13 +20,13 @@ function PerformancePage() {
   const stats = useMemo(() => {
     const total = records.length;
     const deterministic = records.filter((r) => r.route === "Deterministic").length;
-    const qwen = records.filter((r) => r.route.includes("Qwen")).length;
+    const aiModels = records.filter((r) => r.route !== "Deterministic").length;
     const averageLatency = total
       ? Math.round(records.reduce((sum, r) => sum + r.latencyMs, 0) / total)
       : 0;
     const estimatedAvoided = records.reduce((sum, r) => sum + r.estimatedTokensAvoided, 0);
 
-    return { total, deterministic, qwen, averageLatency, estimatedAvoided };
+    return { total, deterministic, aiModels, averageLatency, estimatedAvoided };
   }, [records]);
 
   const formatLatency = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
@@ -61,7 +61,7 @@ function PerformancePage() {
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Metric title="Total requests" value={String(stats.total)} icon={<Activity />} />
           <Metric title="Deterministic" value={String(stats.deterministic)} icon={<Zap />} />
-          <Metric title="Local Qwen" value={String(stats.qwen)} icon={<Gauge />} />
+          <Metric title="AI Models" value={String(stats.aiModels)} icon={<Gauge />} />
           <Metric
             title="Average latency"
             value={formatLatency(stats.averageLatency)}

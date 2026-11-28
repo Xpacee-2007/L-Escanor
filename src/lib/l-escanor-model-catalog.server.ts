@@ -1,7 +1,6 @@
-import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModel } from "ai";
-import { createOllama } from "ai-sdk-ollama";
 
+import { assessLocalModelResourceFit, getHardwareSnapshot } from "./l-escanor-hardware.server";
 import {
   classifyTask,
   estimateComplexity,
@@ -10,38 +9,28 @@ import {
 } from "./l-escanor-policy";
 import { resolveLocally } from "./l-escanor-router";
 import type {
+  HardwareSnapshot,
   ModelCapability,
   ModelDescriptor,
   ModelRecommendation,
   PromptPolicyPreferences,
+  ProviderConnectionStatus,
 } from "./l-escanor-model-types";
+import { geminiProviderAdapter } from "./providers/gemini.server";
+import { getOllamaBaseUrl, ollamaProviderAdapter } from "./providers/ollama.server";
+import { openAiProviderAdapter } from "./providers/openai.server";
+import { openRouterProviderAdapter } from "./providers/openrouter.server";
+import type {
+  ModelProviderAdapter,
+  ProviderDiscoveryContext,
+} from "./providers/provider-types.server";
 
-const DISCOVERY_TIMEOUT_MS = 1500;
-const LOCAL_VRAM_LIMIT_GB = 5.5;
-
-type OllamaTagsResponse = {
-  models?: Array<{
-    name?: unknown;
-    model?: unknown;
-    size?: unknown;
-    details?: {
-      parameter_size?: unknown;
-      quantization_level?: unknown;
-    };
-  }>;
-};
-
-type OpenRouterModelsResponse = {
-  data?: Array<{
-    id?: unknown;
-    name?: unknown;
-    context_length?: unknown;
-    pricing?: {
-      prompt?: unknown;
-      completion?: unknown;
-    };
-  }>;
-};
+export const REGISTERED_PROVIDER_ADAPTERS: ModelProviderAdapter[] = [
+  ollamaProviderAdapter,
+  geminiProviderAdapter,
+  openRouterProviderAdapter,
+  openAiProviderAdapter,
+];
 
 export type CatalogDiscoveryOptions = {
   localOnly?: boolean;
@@ -49,10 +38,14 @@ export type CatalogDiscoveryOptions = {
   preferredModelId?: string;
   fetchImpl?: typeof fetch;
   env?: Record<string, string | undefined>;
+  skipGpuProbe?: boolean;
+  adapters?: ModelProviderAdapter[];
 };
 
 export type DiscoveredModelCatalog = {
   models: ModelDescriptor[];
+  providers: ProviderConnectionStatus[];
+  hardware: HardwareSnapshot;
   ollamaReachable: boolean;
   ollamaBaseUrl: string;
   checkedAt: number;
@@ -60,393 +53,74 @@ export type DiscoveredModelCatalog = {
 
 export type ExecutableModelCandidate = {
   descriptor: ModelDescriptor;
-  createLanguageModel: () => LanguageModel;
+  createLanguageModel: (opts?: { temperature?: number; numCtx?: number }) => LanguageModel;
 };
 
-function getEnv(
-  env: Record<string, string | undefined> | undefined,
-  key: string,
-): string | undefined {
-  const source = env ?? (typeof process !== "undefined" ? process.env : {});
-  const value = source[key]?.trim();
-  return value ? value : undefined;
-}
-
-function estimateVramFromBytes(sizeBytes: unknown): number | undefined {
-  if (typeof sizeBytes !== "number" || !Number.isFinite(sizeBytes) || sizeBytes <= 0) {
-    return undefined;
-  }
-  // Approximate model footprint in GiB + ~0.6 GiB KV cache overhead.
-  return Number((sizeBytes / (1024 * 1024 * 1024) + 0.6).toFixed(1));
-}
-
-function inferOllamaCapabilities(modelName: string): ModelCapability[] {
-  const lower = modelName.toLowerCase();
-  const caps: ModelCapability[] = ["text", "structured-output"];
-
-  if (/(?:vl|vision|llava|moondream|minicpm-v)/i.test(lower)) {
-    caps.push("vision");
-  }
-  if (/(?:coder|code|deepseek|qwen|llama|mistral|gemma|phi)/i.test(lower)) {
-    caps.push("coding");
-  }
-  if (/(?:r1|thinking|reason|qwen|llama|mistral|gemma)/i.test(lower)) {
-    caps.push("reasoning");
-  }
-
-  return [...new Set(caps)];
-}
-
-function formatOllamaDisplayName(modelName: string): string {
-  return `${modelName} (Ollama)`;
-}
-
-function getOllamaBaseUrl(env?: Record<string, string | undefined>): string {
-  return (getEnv(env, "OLLAMA_BASE_URL") ?? "http://127.0.0.1:11434").replace(/\/+$/, "");
-}
-
-function getOllamaApiUrl(baseUrl: string): string {
-  return baseUrl.endsWith("/api") ? baseUrl : `${baseUrl}/api`;
-}
-
-async function fetchJsonWithTimeout<T>(
-  url: string,
-  fetchImpl: typeof fetch,
-  init?: RequestInit,
-): Promise<T | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
-
-  try {
-    const response = await fetchImpl(url, {
-      ...init,
-      signal: controller.signal,
-    });
-    if (!response.ok) return null;
-    return (await response.json()) as T;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function discoverOllamaModels(
-  baseUrl: string,
-  fetchImpl: typeof fetch,
-): Promise<{ models: ModelDescriptor[]; reachable: boolean }> {
-  const data = await fetchJsonWithTimeout<OllamaTagsResponse>(`${baseUrl}/api/tags`, fetchImpl);
-
-  if (!data || !Array.isArray(data.models)) {
-    return { models: [], reachable: false };
-  }
-
-  const descriptors: ModelDescriptor[] = [];
-
-  for (const entry of data.models) {
-    const rawName =
-      typeof entry.name === "string"
-        ? entry.name.trim()
-        : typeof entry.model === "string"
-          ? entry.model.trim()
-          : "";
-    if (!rawName) continue;
-
-    const vramEstimateGb = estimateVramFromBytes(entry.size);
-    const paramSize =
-      typeof entry.details?.parameter_size === "string"
-        ? entry.details.parameter_size.trim()
-        : undefined;
-    const fits6GbVram = vramEstimateGb === undefined || vramEstimateGb <= LOCAL_VRAM_LIMIT_GB;
-
-    descriptors.push({
-      id: `ollama:${rawName}`,
-      modelId: rawName,
-      displayName: formatOllamaDisplayName(rawName),
-      provider: "ollama",
-      locality: "local",
-      tier: "free-local",
-      capabilities: inferOllamaCapabilities(rawName),
-      contextWindow: 8192,
-      ...(paramSize ? { parameterSizeLabel: paramSize } : {}),
-      ...(vramEstimateGb !== undefined ? { vramEstimateGb } : {}),
-      available: true,
-      availabilityStatus: "available",
-      availabilityReason: fits6GbVram
-        ? "Installed locally in Ollama and fits within 6 GB VRAM budget."
-        : `Installed locally in Ollama (~${vramEstimateGb} GB est. footprint; may offload to system RAM on 6 GB VRAM).`,
-      privacy: "local-only",
-      costLabel: "$0.00 API fee (local compute)",
-    });
-  }
-
-  return { models: descriptors, reachable: true };
-}
-
-function buildGoogleFreeCatalog(apiKey: string | undefined, localOnly: boolean): ModelDescriptor[] {
-  const candidates: Array<{
-    modelId: string;
-    displayName: string;
-    capabilities: ModelCapability[];
-    contextWindow: number;
-  }> = [
-    {
-      modelId: "gemini-2.5-flash",
-      displayName: "Gemini 2.5 Flash (Free Tier)",
-      capabilities: ["text", "structured-output", "vision", "reasoning", "coding"],
-      contextWindow: 1_048_576,
-    },
-    {
-      modelId: "gemini-2.5-flash-lite",
-      displayName: "Gemini 2.5 Flash-Lite (Free Tier)",
-      capabilities: ["text", "structured-output", "coding"],
-      contextWindow: 1_048_576,
-    },
-  ];
-
-  return candidates.map((item) => {
-    const blocked = localOnly;
-    const configured = Boolean(apiKey);
-    const available = !blocked && configured;
-
-    return {
-      id: `google:${item.modelId}`,
-      modelId: item.modelId,
-      displayName: item.displayName,
-      provider: "google",
-      locality: "cloud",
-      tier: "free-cloud",
-      capabilities: item.capabilities,
-      contextWindow: item.contextWindow,
-      available,
-      availabilityStatus: blocked ? "blocked-by-privacy" : configured ? "available" : "unavailable",
-      availabilityReason: blocked
-        ? "Blocked by local-only privacy mode."
-        : configured
-          ? "Google Gemini API key configured (free tier is rate-limited)."
-          : "Requires GEMINI_API_KEY or GOOGLE_GENERATIVE_AI_API_KEY on server.",
-      privacy: "cloud-provider",
-      costLabel: "Free tier (rate-limited; subject to provider quota)",
-    };
-  });
-}
-
-async function discoverOpenRouterFreeModels(
-  apiKey: string | undefined,
-  localOnly: boolean,
-  fetchImpl: typeof fetch,
-): Promise<ModelDescriptor[]> {
-  const blocked = localOnly;
-  const configured = Boolean(apiKey);
-
-  if (configured && !blocked) {
-    const data = await fetchJsonWithTimeout<OpenRouterModelsResponse>(
-      "https://openrouter.ai/api/v1/models",
-      fetchImpl,
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-        },
-      },
-    );
-
-    if (data && Array.isArray(data.data)) {
-      const freeModels = data.data
-        .filter((item) => {
-          const id = typeof item.id === "string" ? item.id : "";
-          const promptPrice = item.pricing?.prompt;
-          const completionPrice = item.pricing?.completion;
-          return (
-            id.endsWith(":free") &&
-            (promptPrice === undefined || Number(promptPrice) === 0) &&
-            (completionPrice === undefined || Number(completionPrice) === 0)
-          );
-        })
-        .slice(0, 8);
-
-      if (freeModels.length > 0) {
-        return freeModels.map((item) => {
-          const modelId = String(item.id);
-          const name =
-            typeof item.name === "string" && item.name.trim() ? item.name.trim() : modelId;
-          const contextWindow =
-            typeof item.context_length === "number" && item.context_length > 0
-              ? item.context_length
-              : 32768;
-
-          return {
-            id: `openrouter:${modelId}`,
-            modelId,
-            displayName: `${name} (OpenRouter Free)`,
-            provider: "openrouter",
-            locality: "cloud",
-            tier: "free-cloud",
-            capabilities: ["text", "structured-output", "reasoning", "coding"],
-            contextWindow,
-            available: true,
-            availabilityStatus: "available",
-            availabilityReason: "Discovered from OpenRouter free catalogue (:free).",
-            privacy: "cloud-provider",
-            costLabel: "Free tier (:free route; rate-limited)",
-          };
-        });
-      }
-    }
-  }
-
-  return [
-    {
-      id: "openrouter:openrouter/free",
-      modelId: "openrouter/free",
-      displayName: "OpenRouter Free Auto-Router",
-      provider: "openrouter",
-      locality: "cloud",
-      tier: "free-cloud",
-      capabilities: ["text", "structured-output", "reasoning", "coding"],
-      contextWindow: 32768,
-      available: !blocked && configured,
-      availabilityStatus: blocked ? "blocked-by-privacy" : configured ? "available" : "unavailable",
-      availabilityReason: blocked
-        ? "Blocked by local-only privacy mode."
-        : configured
-          ? "OpenRouter API key configured for free-tier routing."
-          : "Requires OPENROUTER_API_KEY on server.",
-      privacy: "cloud-provider",
-      costLabel: "Free tier (rate-limited; subject to provider quota)",
-    },
-  ];
-}
-
-function buildPaidCatalog(
-  openaiKey: string | undefined,
-  localOnly: boolean,
-  allowPaidModels: boolean,
-): ModelDescriptor[] {
-  const configured = Boolean(openaiKey);
-  const available = !localOnly && allowPaidModels && configured;
-
-  return [
-    {
-      id: "openai:gpt-4o-mini",
-      modelId: "gpt-4o-mini",
-      displayName: "GPT-4o mini (Paid API)",
-      provider: "openai",
-      locality: "cloud",
-      tier: "paid",
-      capabilities: ["text", "structured-output", "vision", "coding"],
-      contextWindow: 128000,
-      available,
-      availabilityStatus: localOnly
-        ? "blocked-by-privacy"
-        : !allowPaidModels
-          ? "requires-paid-opt-in"
-          : configured
-            ? "available"
-            : "unavailable",
-      availabilityReason: localOnly
-        ? "Blocked by local-only privacy mode."
-        : !allowPaidModels
-          ? "Paid models are disabled by default. Enable explicit paid opt-in to use."
-          : configured
-            ? "Configured and explicitly authorized for paid inference."
-            : "Requires OPENAI_API_KEY on server.",
-      privacy: "cloud-provider",
-      costLabel: "Paid API (rate configured by user/provider)",
-    },
-  ];
+export function createDiscoveryContext(
+  options: CatalogDiscoveryOptions = {},
+): ProviderDiscoveryContext {
+  return {
+    localOnly: Boolean(options.localOnly),
+    allowPaidModels: Boolean(options.allowPaidModels),
+    fetchImpl: options.fetchImpl ?? fetch,
+    env: options.env ?? (typeof process !== "undefined" ? process.env : {}),
+  };
 }
 
 export async function discoverModelCatalog(
   options: CatalogDiscoveryOptions = {},
 ): Promise<DiscoveredModelCatalog> {
-  const localOnly = Boolean(options.localOnly);
-  const allowPaidModels = Boolean(options.allowPaidModels);
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const ollamaBaseUrl = getOllamaBaseUrl(options.env);
+  const ctx = createDiscoveryContext(options);
+  const adapters = options.adapters ?? REGISTERED_PROVIDER_ADAPTERS;
 
-  const geminiKey =
-    getEnv(options.env, "GEMINI_API_KEY") ?? getEnv(options.env, "GOOGLE_GENERATIVE_AI_API_KEY");
-  const openrouterKey = getEnv(options.env, "OPENROUTER_API_KEY");
-  const openaiKey = getEnv(options.env, "OPENAI_API_KEY");
-
-  const [ollamaDiscovery, openRouterModels] = await Promise.all([
-    discoverOllamaModels(ollamaBaseUrl, fetchImpl),
-    discoverOpenRouterFreeModels(openrouterKey, localOnly, fetchImpl),
+  const [results, hardware] = await Promise.all([
+    Promise.all(adapters.map((adapter) => adapter.discover(ctx))),
+    getHardwareSnapshot({
+      env: ctx.env,
+      ...(options.skipGpuProbe !== undefined ? { skipGpuProbe: options.skipGpuProbe } : {}),
+    }),
   ]);
 
-  const googleModels = buildGoogleFreeCatalog(geminiKey, localOnly);
-  const paidModels = buildPaidCatalog(openaiKey, localOnly, allowPaidModels);
+  const models = results.flatMap((result) => result.models);
+  const providers = results.map((result) => result.status);
+  const ollamaStatus = providers.find((p) => p.provider === "ollama");
 
   return {
-    models: [...ollamaDiscovery.models, ...googleModels, ...openRouterModels, ...paidModels],
-    ollamaReachable: ollamaDiscovery.reachable,
-    ollamaBaseUrl,
+    models,
+    providers,
+    hardware,
+    ollamaReachable: Boolean(ollamaStatus?.reachable),
+    ollamaBaseUrl: getOllamaBaseUrl(ctx.env),
     checkedAt: Date.now(),
   };
 }
 
-function createLanguageModelForDescriptor(
+export function instantiateLanguageModel(
   descriptor: ModelDescriptor,
-  options: CatalogDiscoveryOptions,
+  options: CatalogDiscoveryOptions = {},
+  modelOpts?: { temperature?: number; numCtx?: number },
 ): LanguageModel | null {
-  const ollamaBaseUrl = getOllamaBaseUrl(options.env);
-
-  if (descriptor.provider === "ollama") {
-    const provider = createOllama({
-      baseURL: getOllamaApiUrl(ollamaBaseUrl),
-    });
-    return provider(descriptor.modelId, {
-      options: {
-        temperature: 0.1,
-        num_ctx: 4096,
-      },
-    });
-  }
-
-  if (descriptor.provider === "google") {
-    const apiKey =
-      getEnv(options.env, "GEMINI_API_KEY") ?? getEnv(options.env, "GOOGLE_GENERATIVE_AI_API_KEY");
-    if (!apiKey) return null;
-    const provider = createOpenAI({
-      baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
-      apiKey,
-    });
-    return provider.chat(descriptor.modelId);
-  }
-
-  if (descriptor.provider === "openrouter") {
-    const apiKey = getEnv(options.env, "OPENROUTER_API_KEY");
-    if (!apiKey) return null;
-    const provider = createOpenAI({
-      baseURL: "https://openrouter.ai/api/v1",
-      apiKey,
-      headers: {
-        "HTTP-Referer": "https://l-escanor.local",
-        "X-Title": "L-Escanor Solar Sovereign",
-      },
-    });
-    return provider.chat(descriptor.modelId);
-  }
-
-  if (descriptor.provider === "openai") {
-    const apiKey = getEnv(options.env, "OPENAI_API_KEY");
-    if (!apiKey) return null;
-    const provider = createOpenAI({ apiKey });
-    return provider.chat(descriptor.modelId);
-  }
-
-  return null;
+  const ctx = createDiscoveryContext(options);
+  const adapters = options.adapters ?? REGISTERED_PROVIDER_ADAPTERS;
+  const adapter = adapters.find((item) => item.id === descriptor.provider);
+  if (!adapter) return null;
+  return adapter.createLanguageModel(descriptor, ctx, modelOpts);
 }
 
-function scoreLocalModelForPromptTools(model: ModelDescriptor): number {
+function scoreLocalModelForPromptTools(
+  model: ModelDescriptor,
+  catalog: DiscoveredModelCatalog,
+): number {
   let score = 0;
-  // Prefer non-vision general text models first for structured text tasks.
-  if (!model.capabilities.includes("vision")) score += 20;
-  // Prefer models comfortably inside the 6 GB VRAM budget.
-  if (model.vramEstimateGb === undefined || model.vramEstimateGb <= LOCAL_VRAM_LIMIT_GB) {
-    score += 15;
-  }
-  // Prefer smaller/medium footprints for fast prompt analysis.
+  if (!model.supportsVision) score += 20;
+  const runningModels = catalog.models.filter((m) => m.running);
+  const fit = assessLocalModelResourceFit({
+    model,
+    hardware: catalog.hardware,
+    runningModels,
+    contextLength: 4096,
+  });
+  score -= fit.penaltyScore;
   if (model.vramEstimateGb !== undefined) {
     score += Math.max(0, 10 - model.vramEstimateGb);
   }
@@ -468,7 +142,10 @@ export function selectPromptIntelligenceCandidates(
 
   const localModels = eligible
     .filter((m) => m.locality === "local")
-    .sort((a, b) => scoreLocalModelForPromptTools(b) - scoreLocalModelForPromptTools(a));
+    .sort(
+      (a, b) =>
+        scoreLocalModelForPromptTools(b, catalog) - scoreLocalModelForPromptTools(a, catalog),
+    );
   const freeCloudModels = eligible.filter((m) => m.tier === "free-cloud");
   const paidModels = prefs.allowPaidModels ? eligible.filter((m) => m.tier === "paid") : [];
 
@@ -491,7 +168,10 @@ export function selectPromptIntelligenceCandidates(
 
   const candidates: ExecutableModelCandidate[] = [];
   for (const descriptor of ordered) {
-    const model = createLanguageModelForDescriptor(descriptor, discoveryOptions);
+    const model = instantiateLanguageModel(descriptor, discoveryOptions, {
+      temperature: 0.1,
+      numCtx: 4096,
+    });
     if (model) {
       candidates.push({
         descriptor,
@@ -515,6 +195,7 @@ function scoreCatalogFit(
   task: TaskType,
   complexity: TaskComplexity,
   hasImages: boolean,
+  catalog: DiscoveredModelCatalog,
 ): number {
   const needed = requiredCapabilityForTask(task, hasImages);
   let score = 0;
@@ -525,16 +206,19 @@ function scoreCatalogFit(
   if (model.tier === "free-local") score += 15;
   if (model.tier === "free-cloud") score += 10;
 
-  if (complexity === "high" && model.contextWindow >= 32768) {
+  if (complexity === "high" && model.contextWindow !== null && model.contextWindow >= 32768) {
     score += 8;
   }
 
-  if (
-    model.locality === "local" &&
-    model.vramEstimateGb !== undefined &&
-    model.vramEstimateGb > LOCAL_VRAM_LIMIT_GB
-  ) {
-    score -= 12;
+  if (model.locality === "local") {
+    const runningModels = catalog.models.filter((m) => m.running);
+    const fit = assessLocalModelResourceFit({
+      model,
+      hardware: catalog.hardware,
+      runningModels,
+      contextLength: 8192,
+    });
+    score -= fit.penaltyScore;
   }
 
   return score;
@@ -562,7 +246,7 @@ export function recommendModelForPrompt(options: {
     };
   }
 
-  const task = classifyTask(prompt);
+  const task = classifyTask(prompt, hasImages);
   const complexity = estimateComplexity(prompt, task);
   const neededCapability = requiredCapabilityForTask(task, hasImages);
 
@@ -592,8 +276,8 @@ export function recommendModelForPrompt(options: {
 
   const ranked = [...pool].sort(
     (a, b) =>
-      scoreCatalogFit(b, task, complexity, hasImages) -
-      scoreCatalogFit(a, task, complexity, hasImages),
+      scoreCatalogFit(b, task, complexity, hasImages, catalog) -
+      scoreCatalogFit(a, task, complexity, hasImages, catalog),
   );
 
   const top = ranked[0]!;

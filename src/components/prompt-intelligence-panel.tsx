@@ -13,7 +13,7 @@ import { useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import type { ModelRecommendation } from "@/lib/l-escanor-model-types";
+import type { ModelRecommendation, RoutingPolicyConfig } from "@/lib/l-escanor-model-types";
 import {
   buildStructuredPrompt,
   MAX_PROMPT_CONSTRAINTS_CHARS,
@@ -82,6 +82,8 @@ type PromptIntelligencePanelProps = {
   recheckerDraft: string;
   onRecheckerDraftChange: (value: string) => void;
   onResetRecheckerResultRef?: React.MutableRefObject<(() => void) | null>;
+  policy?: RoutingPolicyConfig | undefined;
+  onPolicyPatch?: ((patch: Partial<RoutingPolicyConfig>) => void) | undefined;
 };
 
 const EMPTY_REBUILDER_DRAFT: EditableRebuilderDraft = {
@@ -103,10 +105,30 @@ export function PromptIntelligencePanel({
   onBuilderDraftChange,
   recheckerDraft,
   onRecheckerDraftChange,
+  policy,
+  onPolicyPatch,
 }: PromptIntelligencePanelProps) {
-  // Policy preferences (Free-first, Paid disabled by default)
-  const [localOnly, setLocalOnly] = useState(false);
-  const [allowPaidModels, setAllowPaidModels] = useState(false);
+  // Policy preferences (Free-first, Paid disabled by default; synced with parent chat policy when provided)
+  const [localOnlyState, setLocalOnlyState] = useState(false);
+  const [allowPaidModelsState, setAllowPaidModelsState] = useState(false);
+  const localOnly = policy?.localOnly ?? localOnlyState;
+  const allowPaidModels = policy?.allowPaidModels ?? allowPaidModelsState;
+
+  const setLocalOnly = useCallback(
+    (checked: boolean) => {
+      setLocalOnlyState(checked);
+      onPolicyPatch?.({ localOnly: checked });
+    },
+    [onPolicyPatch],
+  );
+
+  const setAllowPaidModels = useCallback(
+    (checked: boolean) => {
+      setAllowPaidModelsState(checked);
+      onPolicyPatch?.({ allowPaidModels: checked });
+    },
+    [onPolicyPatch],
+  );
 
   // Prompt Builder state
   const [builderRole, setBuilderRole] = useState<PromptRoleId>("general");

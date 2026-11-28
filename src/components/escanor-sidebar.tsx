@@ -3,6 +3,7 @@ import {
   Activity,
   Brain,
   Check,
+  Cpu,
   MessageSquare,
   MoreHorizontal,
   Pencil,
@@ -94,6 +95,16 @@ export function EscanorSidebar({
             <Link to="/chat/$threadId" params={{ threadId: activeId }} onClick={onNavigate}>
               <MessageSquare className="mr-2 size-4 text-solar-deep dark:text-solar" />
               Command Chat
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            className="w-full justify-start text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
+          >
+            <Link to="/models" onClick={onNavigate}>
+              <Cpu className="mr-2 size-4 text-solar-deep dark:text-solar" />
+              Model Hub
             </Link>
           </Button>
           <Button

@@ -1,11 +1,12 @@
 import { useChat } from "@ai-sdk/react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { DefaultChatTransport, type FileUIPart } from "ai";
-import { Copy, Menu, Mic, MicOff, ShieldCheck, Sun, X } from "lucide-react";
+import { Copy, Lock, Menu, Mic, MicOff, ShieldCheck, Sun, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EscanorSidebar } from "@/components/escanor-sidebar";
+import type { ModelsApiResponse } from "@/components/model-hub-panel";
 import {
   PromptIntelligencePanel,
   type PromptActiveTool,
@@ -43,8 +44,14 @@ import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
 import { resolveLocally } from "@/lib/l-escanor-router";
 import { speakEscanor, stopEscanorSpeech } from "@/lib/l-escanor-voice";
-import { recordPerformance } from "../lib/l-escanor-performance";
+import { getHistoricalModelStats, recordPerformance } from "../lib/l-escanor-performance";
 import { chooseRoute } from "@/lib/l-escanor-policy";
+import {
+  DEFAULT_CLIENT_POLICY,
+  readRoutingPolicyConfig,
+  writeRoutingPolicyConfig,
+} from "@/lib/l-escanor-policy-storage";
+import type { ModelDescriptor, RoutingPolicyConfig } from "@/lib/l-escanor-model-types";
 import { analyzePromptCostAndSuggestions, formatUsd } from "@/lib/l-escanor-cost";
 import { retrieveMemoriesWithinBudget } from "@/lib/l-escanor-memory";
 import {
@@ -157,6 +164,10 @@ function RoutingBadge({ metadata }: { metadata?: RouteMetadata }) {
       <span className="route-chip">
         {metadata.level} · {metadata.path}
       </span>
+      {metadata.provider && metadata.provider !== "deterministic" && (
+        <span className="route-chip">PROVIDER: {metadata.provider}</span>
+      )}
+      {metadata.pricingTier && <span className="route-chip">TIER: {metadata.pricingTier}</span>}
       <span className="route-chip">{metadata.latencyMs}MS</span>
 
       {metadata.task && <span className="route-chip">TASK: {metadata.task}</span>}
@@ -178,7 +189,16 @@ function RoutingBadge({ metadata }: { metadata?: RouteMetadata }) {
           </span>
         )}
 
+      {metadata.fallbackAttempts && metadata.fallbackAttempts.length > 0 && (
+        <span className="route-chip">
+          FALLBACK AFTER {metadata.fallbackAttempts.length} ATTEMPT
+          {metadata.fallbackAttempts.length === 1 ? "" : "S"}
+        </span>
+      )}
+
       {metadata.routeReason && <span className="route-chip">{metadata.routeReason}</span>}
+
+      {metadata.cloudDataNotice && <span className="route-chip">{metadata.cloudDataNotice}</span>}
 
       {metadata.tokensAvoided > 0 && (
         <span className="route-chip">~{metadata.tokensAvoided} EST. TOKENS AVOIDED</span>
@@ -206,6 +226,51 @@ function ChatPanelContent({
   const [outputRateInput, setOutputRateInput] = useState("0");
   const [builderDraft, setBuilderDraft] = useState("");
   const [recheckerDraft, setRecheckerDraft] = useState("");
+  const [policy, setPolicy] = useState<RoutingPolicyConfig>(() => readRoutingPolicyConfig());
+  const [availableModels, setAvailableModels] = useState<ModelDescriptor[]>([]);
+  const policyRef = useRef(policy);
+  policyRef.current = policy;
+
+  const updatePolicy = useCallback((patch: Partial<RoutingPolicyConfig>) => {
+    setPolicy((prev) => {
+      const next = { ...prev, ...patch };
+      writeRoutingPolicyConfig(next);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const params = new URLSearchParams({
+      localOnly: String(policy.localOnly),
+      allowPaidModels: String(policy.allowPaidModels),
+    });
+
+    fetch(`/api/models?${params.toString()}`)
+      .then((res) => (res.ok ? (res.json() as Promise<ModelsApiResponse>) : null))
+      .then((payload) => {
+        if (!active || !payload?.success || !Array.isArray(payload.models)) return;
+        setAvailableModels(payload.models);
+      })
+      .catch(() => {
+        // Silent in offline/test contexts; server orchestration still handles routing.
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [policy.allowPaidModels, policy.localOnly]);
+
+  const selectableModels = useMemo(
+    () =>
+      availableModels.filter(
+        (m) =>
+          m.available &&
+          (!policy.localOnly || m.locality === "local") &&
+          (policy.allowPaidModels || m.tier !== "paid"),
+      ),
+    [availableModels, policy.allowPaidModels, policy.localOnly],
+  );
 
   const applyPromptToChat = useCallback(
     (prompt: string, successMessage: string) => {
@@ -356,6 +421,8 @@ function ChatPanelContent({
               ...body,
               messages,
               memories,
+              policy: policyRef.current,
+              historicalStats: getHistoricalModelStats(),
             },
           };
         },
@@ -387,21 +454,37 @@ function ChatPanelContent({
     const measuredUsage = finalMessage.metadata;
     const completionMetadata = {
       ...measuredUsage,
-      level: "L5",
-      path: requestWasVision.current
-        ? "Local Qwen 2.5 VL 3B"
-        : requestWasFallback.current
-          ? "Local Qwen 2.5 7B (fallback)"
-          : "Local Qwen 2.5 7B",
-      latencyMs,
-      tokensAvoided: 0,
+      level: measuredUsage?.level ?? "L1",
+      path:
+        measuredUsage?.path ??
+        (requestWasVision.current
+          ? "Vision Orchestration"
+          : requestWasFallback.current
+            ? "Orchestrated Model (fallback)"
+            : "Orchestrated Model"),
+      latencyMs: measuredUsage?.latencyMs ?? latencyMs,
+      tokensAvoided: measuredUsage?.tokensAvoided ?? 0,
       tokenUsageSource: measuredUsage?.tokenUsageSource ?? "estimated",
-      ...(routing?.task !== undefined ? { task: routing.task } : {}),
-      ...(routing?.complexity !== undefined ? { complexity: routing.complexity } : {}),
-      ...(routing?.estimatedInputTokens !== undefined
-        ? { estimatedInputTokens: routing.estimatedInputTokens }
-        : {}),
-      ...(routing?.routeReason !== undefined ? { routeReason: routing.routeReason } : {}),
+      ...(measuredUsage?.task !== undefined
+        ? { task: measuredUsage.task }
+        : routing?.task !== undefined
+          ? { task: routing.task }
+          : {}),
+      ...(measuredUsage?.complexity !== undefined
+        ? { complexity: measuredUsage.complexity }
+        : routing?.complexity !== undefined
+          ? { complexity: routing.complexity }
+          : {}),
+      ...(measuredUsage?.estimatedInputTokens !== undefined
+        ? { estimatedInputTokens: measuredUsage.estimatedInputTokens }
+        : routing?.estimatedInputTokens !== undefined
+          ? { estimatedInputTokens: routing.estimatedInputTokens }
+          : {}),
+      ...(measuredUsage?.routeReason !== undefined
+        ? { routeReason: measuredUsage.routeReason }
+        : routing?.routeReason !== undefined
+          ? { routeReason: routing.routeReason }
+          : {}),
     } satisfies RouteMetadata;
 
     const routed = messages.map((message, index) =>
@@ -437,10 +520,10 @@ function ChatPanelContent({
 
         requestStartedAt.current = performance.now();
         requestRoutingMetadata.current = {
-          task: "general",
+          task: "image-understanding",
           complexity: "medium",
           estimatedInputTokens: 0,
-          routeReason: "Image input routed to local Qwen 2.5 VL 3B.",
+          routeReason: "Image input routed to vision-capable orchestration.",
         };
 
         void sendMessage({
@@ -572,14 +655,14 @@ function ChatPanelContent({
             // attempt in the UI, then let the configured local model handle it.
             if (!result.success && result.tool) {
               toast.warning(
-                result.reason || "Agent tool could not complete this request. Using Qwen.",
+                result.reason || "Agent tool could not complete this request. Routing to AI model.",
               );
             }
           } else {
-            toast.error("Agent service unavailable. Falling back to Qwen.");
+            toast.error("Agent service unavailable. Falling back to AI orchestration.");
           }
         } catch {
-          toast.error("Agent connection failed. Falling back to Qwen.");
+          toast.error("Agent connection failed. Falling back to AI orchestration.");
         } finally {
           setAgentBusy(false);
         }
@@ -722,10 +805,44 @@ function ChatPanelContent({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden items-center gap-2 rounded-full border border-solar/30 bg-card px-3 py-1 text-[11px] font-bold tracking-[0.14em] text-muted-foreground sm:flex">
-            <Sun className="size-3.5 text-solar-deep dark:text-solar" />
-            <span>ADAPTIVE ROUTING</span>
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <label htmlFor="chat-model-selector" className="sr-only">
+              Select AI model
+            </label>
+            <select
+              id="chat-model-selector"
+              aria-label="Select AI model"
+              value={policy.preferredModelId ?? DEFAULT_CLIENT_POLICY.preferredModelId}
+              onChange={(e) => updatePolicy({ preferredModelId: e.target.value })}
+              className="h-8 max-w-48 rounded-full border border-solar/30 bg-card px-3 text-[11px] font-semibold text-foreground outline-none focus:ring-1 focus:ring-ring"
+            >
+              <option value="auto">
+                {policy.localOnly ? "Auto (Local-Only)" : "Auto (Local-First · Free)"}
+              </option>
+              {selectableModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.displayName}
+                </option>
+              ))}
+            </select>
           </div>
+          <Link
+            to="/models"
+            title="Open Model Hub"
+            className="hidden items-center gap-1.5 rounded-full border border-solar/30 bg-card px-3 py-1 text-[11px] font-bold tracking-[0.12em] text-muted-foreground transition-colors hover:border-solar hover:text-foreground md:flex"
+          >
+            {policy.localOnly ? (
+              <>
+                <Lock className="size-3.5 text-success" />
+                <span>LOCAL-ONLY</span>
+              </>
+            ) : (
+              <>
+                <Sun className="size-3.5 text-solar-deep dark:text-solar" />
+                <span>MODEL HUB</span>
+              </>
+            )}
+          </Link>
           <ThemeToggle compact />
         </div>
       </header>
@@ -922,6 +1039,8 @@ function ChatPanelContent({
             onBuilderDraftChange={setBuilderDraft}
             recheckerDraft={recheckerDraft}
             onRecheckerDraftChange={setRecheckerDraft}
+            policy={policy}
+            onPolicyPatch={updatePolicy}
           />
           {activePromptTool === "cost" && costAnalysis && (
             <div

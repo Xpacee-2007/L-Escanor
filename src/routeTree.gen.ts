@@ -11,10 +11,12 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MemoryRouteImport } from './routes/memory'
+import { Route as ModelsRouteImport } from './routes/models'
 import { Route as PerformanceRouteImport } from './routes/performance'
 import { Route as ApiAgentRouteImport } from './routes/api/agent'
 import { Route as ApiAgentApprovalRouteImport } from './routes/api/agent-approval'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiModelsRouteImport } from './routes/api/models'
 import { Route as ApiPromptRebuildRouteImport } from './routes/api/prompt-rebuild'
 import { Route as ApiPromptRecheckRouteImport } from './routes/api/prompt-recheck'
 import { Route as ChatThreadIdRouteImport } from './routes/chat.$threadId'
@@ -27,6 +29,11 @@ const IndexRoute = IndexRouteImport.update({
 const MemoryRoute = MemoryRouteImport.update({
   id: '/memory',
   path: '/memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ModelsRoute = ModelsRouteImport.update({
+  id: '/models',
+  path: '/models',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PerformanceRoute = PerformanceRouteImport.update({
@@ -49,6 +56,11 @@ const ApiChatRoute = ApiChatRouteImport.update({
   path: '/api/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiModelsRoute = ApiModelsRouteImport.update({
+  id: '/api/models',
+  path: '/api/models',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPromptRebuildRoute = ApiPromptRebuildRouteImport.update({
   id: '/api/prompt-rebuild',
   path: '/api/prompt-rebuild',
@@ -68,10 +80,12 @@ const ChatThreadIdRoute = ChatThreadIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/memory': typeof MemoryRoute
+  '/models': typeof ModelsRoute
   '/performance': typeof PerformanceRoute
   '/api/agent': typeof ApiAgentRoute
   '/api/agent-approval': typeof ApiAgentApprovalRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/models': typeof ApiModelsRoute
   '/api/prompt-rebuild': typeof ApiPromptRebuildRoute
   '/api/prompt-recheck': typeof ApiPromptRecheckRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
@@ -79,10 +93,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/memory': typeof MemoryRoute
+  '/models': typeof ModelsRoute
   '/performance': typeof PerformanceRoute
   '/api/agent': typeof ApiAgentRoute
   '/api/agent-approval': typeof ApiAgentApprovalRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/models': typeof ApiModelsRoute
   '/api/prompt-rebuild': typeof ApiPromptRebuildRoute
   '/api/prompt-recheck': typeof ApiPromptRecheckRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
@@ -91,10 +107,12 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/memory': typeof MemoryRoute
+  '/models': typeof ModelsRoute
   '/performance': typeof PerformanceRoute
   '/api/agent': typeof ApiAgentRoute
   '/api/agent-approval': typeof ApiAgentApprovalRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/models': typeof ApiModelsRoute
   '/api/prompt-rebuild': typeof ApiPromptRebuildRoute
   '/api/prompt-recheck': typeof ApiPromptRecheckRoute
   '/chat/$threadId': typeof ChatThreadIdRoute
@@ -104,10 +122,12 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/memory'
+    | '/models'
     | '/performance'
     | '/api/agent'
     | '/api/agent-approval'
     | '/api/chat'
+    | '/api/models'
     | '/api/prompt-rebuild'
     | '/api/prompt-recheck'
     | '/chat/$threadId'
@@ -115,10 +135,12 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/memory'
+    | '/models'
     | '/performance'
     | '/api/agent'
     | '/api/agent-approval'
     | '/api/chat'
+    | '/api/models'
     | '/api/prompt-rebuild'
     | '/api/prompt-recheck'
     | '/chat/$threadId'
@@ -126,10 +148,12 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/memory'
+    | '/models'
     | '/performance'
     | '/api/agent'
     | '/api/agent-approval'
     | '/api/chat'
+    | '/api/models'
     | '/api/prompt-rebuild'
     | '/api/prompt-recheck'
     | '/chat/$threadId'
@@ -138,10 +162,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MemoryRoute: typeof MemoryRoute
+  ModelsRoute: typeof ModelsRoute
   PerformanceRoute: typeof PerformanceRoute
   ApiAgentRoute: typeof ApiAgentRoute
   ApiAgentApprovalRoute: typeof ApiAgentApprovalRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiModelsRoute: typeof ApiModelsRoute
   ApiPromptRebuildRoute: typeof ApiPromptRebuildRoute
   ApiPromptRecheckRoute: typeof ApiPromptRecheckRoute
   ChatThreadIdRoute: typeof ChatThreadIdRoute
@@ -161,6 +187,13 @@ declare module '@tanstack/react-router' {
       path: '/memory'
       fullPath: '/memory'
       preLoaderRoute: typeof MemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/models': {
+      id: '/models'
+      path: '/models'
+      fullPath: '/models'
+      preLoaderRoute: typeof ModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/performance': {
@@ -191,6 +224,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/models': {
+      id: '/api/models'
+      path: '/api/models'
+      fullPath: '/api/models'
+      preLoaderRoute: typeof ApiModelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/prompt-rebuild': {
       id: '/api/prompt-rebuild'
       path: '/api/prompt-rebuild'
@@ -218,10 +258,12 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MemoryRoute: MemoryRoute,
+  ModelsRoute: ModelsRoute,
   PerformanceRoute: PerformanceRoute,
   ApiAgentRoute: ApiAgentRoute,
   ApiAgentApprovalRoute: ApiAgentApprovalRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiModelsRoute: ApiModelsRoute,
   ApiPromptRebuildRoute: ApiPromptRebuildRoute,
   ApiPromptRecheckRoute: ApiPromptRecheckRoute,
   ChatThreadIdRoute: ChatThreadIdRoute,
