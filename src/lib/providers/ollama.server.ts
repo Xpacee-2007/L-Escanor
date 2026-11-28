@@ -167,6 +167,8 @@ export const ollamaProviderAdapter: ModelProviderAdapter = {
         typeof entry.details?.quantization_level === "string"
           ? entry.details.quantization_level.trim()
           : undefined;
+      const family =
+        typeof entry.details?.family === "string" ? entry.details.family.trim() : undefined;
 
       const runningInfo = runningMap.get(rawName);
       const running = Boolean(runningInfo);
@@ -187,6 +189,7 @@ export const ollamaProviderAdapter: ModelProviderAdapter = {
         contextWindow: runningInfo?.contextLength ?? 8192,
         ...(paramSize ? { parameterSizeLabel: paramSize } : {}),
         ...(quantization ? { quantization } : {}),
+        ...(family ? { family } : {}),
         ...(sizeBytes !== undefined ? { sizeBytes } : {}),
         ...(vramEstimateGb !== undefined ? { vramEstimateGb } : {}),
         running,

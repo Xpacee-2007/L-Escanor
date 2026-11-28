@@ -190,12 +190,21 @@ function requiredCapabilityForTask(task: TaskType, hasImages: boolean): ModelCap
   return "text";
 }
 
+export type RecommendationHistoryHint = {
+  modelId: string;
+  avgLatencyMs: number;
+  sampleCount: number;
+  avgCorrectnessScore?: number;
+  avgTokensPerSec?: number;
+};
+
 function scoreCatalogFit(
   model: ModelDescriptor,
   task: TaskType,
   complexity: TaskComplexity,
   hasImages: boolean,
   catalog: DiscoveredModelCatalog,
+  historicalStats?: RecommendationHistoryHint[],
 ): number {
   const needed = requiredCapabilityForTask(task, hasImages);
   let score = 0;
@@ -219,6 +228,30 @@ function scoreCatalogFit(
       contextLength: 8192,
     });
     score -= fit.penaltyScore;
+
+    if (
+      !model.running &&
+      catalog.hardware.gpuUtilizationPercent !== null &&
+      catalog.hardware.gpuUtilizationPercent !== undefined &&
+      catalog.hardware.gpuUtilizationPercent >= 85
+    ) {
+      score -= 10;
+    }
+
+    if (complexity === "low" && model.vramEstimateGb !== undefined && model.vramEstimateGb <= 4.5) {
+      score += 8;
+    }
+  }
+
+  const stat = historicalStats?.find((s) => s.modelId === model.id || s.modelId === model.modelId);
+  if (stat) {
+    if (typeof stat.avgCorrectnessScore === "number") {
+      if (stat.avgCorrectnessScore >= 85) score += 12;
+      else if (stat.avgCorrectnessScore < 50) score -= 14;
+    }
+    if (stat.sampleCount >= 3 && stat.avgLatencyMs < 1500) {
+      score += 6;
+    }
   }
 
   return score;
@@ -229,8 +262,9 @@ export function recommendModelForPrompt(options: {
   hasImages?: boolean;
   catalog: DiscoveredModelCatalog;
   prefs: PromptPolicyPreferences;
+  historicalStats?: RecommendationHistoryHint[];
 }): ModelRecommendation {
-  const { prompt, hasImages = false, catalog, prefs } = options;
+  const { prompt, hasImages = false, catalog, prefs, historicalStats } = options;
 
   if (!hasImages && prompt.trim() && resolveLocally(prompt)) {
     return {
@@ -276,8 +310,8 @@ export function recommendModelForPrompt(options: {
 
   const ranked = [...pool].sort(
     (a, b) =>
-      scoreCatalogFit(b, task, complexity, hasImages, catalog) -
-      scoreCatalogFit(a, task, complexity, hasImages, catalog),
+      scoreCatalogFit(b, task, complexity, hasImages, catalog, historicalStats) -
+      scoreCatalogFit(a, task, complexity, hasImages, catalog, historicalStats),
   );
 
   const top = ranked[0]!;

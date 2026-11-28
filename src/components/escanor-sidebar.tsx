@@ -112,6 +112,16 @@ export function EscanorSidebar({
             variant="ghost"
             className="w-full justify-start text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
           >
+            <Link to="/monitor" onClick={onNavigate}>
+              <ShieldCheck className="mr-2 size-4 text-solar-deep dark:text-solar" />
+              System Monitor
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="ghost"
+            className="w-full justify-start text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
+          >
             <Link to="/performance" onClick={onNavigate}>
               <Activity className="mr-2 size-4 text-solar-deep dark:text-solar" />
               Token Analytics

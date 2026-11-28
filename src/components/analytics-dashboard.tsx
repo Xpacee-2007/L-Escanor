@@ -52,6 +52,11 @@ import {
   type OptimizationHistoryEntry,
 } from "@/lib/l-escanor-analytics";
 import { formatUsd } from "@/lib/l-escanor-cost";
+import {
+  clearBenchmarkRuns,
+  readBenchmarkRuns,
+  type BenchmarkRunRecord,
+} from "@/lib/l-escanor-benchmark";
 import type { PerformanceRecord } from "@/lib/l-escanor-performance";
 
 function triggerDownload(filename: string, content: string, mimeType: string) {
@@ -101,12 +106,14 @@ function costBadgeText(record: PerformanceRecord): { label: string; toneClass: s
 export function AnalyticsDashboard() {
   const [records, setRecords] = useState<PerformanceRecord[]>([]);
   const [comparisons, setComparisons] = useState<OptimizationHistoryEntry[]>([]);
+  const [benchmarkRuns, setBenchmarkRuns] = useState<BenchmarkRunRecord[]>([]);
   const [dateFilter, setDateFilter] = useState<AnalyticsDateFilter>({ preset: "all" });
 
   useEffect(() => {
     const loaded = loadStoredAnalytics();
     setRecords(loaded.records);
     setComparisons(loaded.comparisons);
+    setBenchmarkRuns(readBenchmarkRuns());
   }, []);
 
   const filteredRecords = useMemo(
@@ -173,8 +180,10 @@ export function AnalyticsDashboard() {
 
   const handleClearAll = () => {
     clearAllAnalytics();
+    clearBenchmarkRuns();
     setRecords([]);
     setComparisons([]);
+    setBenchmarkRuns([]);
     toast.success("Local analytics records cleared.");
   };
 
@@ -742,6 +751,67 @@ export function AnalyticsDashboard() {
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Isolated Model Benchmarks Section (never mixes into user chat KPI totals) */}
+      <section className="solar-card overflow-hidden rounded-xl">
+        <div className="border-b border-border p-5">
+          <h2 className="font-display text-lg font-bold">
+            Model Benchmark Performance (Isolated from Chat Usage)
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Benchmark tokens and latency runs are stored separately (`l-escanor-benchmark-v1`) so
+            they never inflate normal user chat token or API spend totals above.
+          </p>
+        </div>
+        {benchmarkRuns.length === 0 ? (
+          <p className="p-6 text-center text-sm text-muted-foreground">
+            No benchmark runs recorded yet. Run a benchmark suite from <strong>Model Hub</strong>.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-3">Time</th>
+                  <th className="px-4 py-3">Model / Provider</th>
+                  <th className="px-4 py-3">Correctness</th>
+                  <th className="px-4 py-3">Speed (tok/s)</th>
+                  <th className="px-4 py-3">Avg TTFT</th>
+                  <th className="px-4 py-3">Hardware Fingerprint</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...benchmarkRuns].reverse().map((run) => (
+                  <tr key={run.runId} className="border-t border-border">
+                    <td className="whitespace-nowrap px-4 py-2.5 text-muted-foreground">
+                      {new Date(run.timestamp).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold">
+                      {run.modelDisplayName}
+                      <span className="block text-[10px] font-normal text-muted-foreground">
+                        {run.provider} · {run.summary.testsPassed}/{run.summary.testsRun} passed
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5 font-bold">{run.summary.avgCorrectnessScore}%</td>
+                    <td className="px-4 py-2.5">
+                      {run.summary.avgTokensPerSecond !== null
+                        ? `${run.summary.avgTokensPerSecond} tok/s`
+                        : "N/A"}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {run.summary.avgTtftMs !== null ? `${run.summary.avgTtftMs} ms` : "N/A"}
+                    </td>
+                    <td className="px-4 py-2.5 text-muted-foreground">
+                      {run.hardwareFingerprint.gpuName ??
+                        `${run.hardwareFingerprint.cpuCores} CPU cores`}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

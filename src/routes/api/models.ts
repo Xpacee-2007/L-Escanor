@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { checkAvailableDiskSpaceGb } from "@/lib/l-escanor-hardware.server";
 import { discoverModelCatalog } from "@/lib/l-escanor-model-catalog.server";
 import { resolveRoutingPolicy } from "@/lib/l-escanor-orchestrator.server";
+import { getActiveInferenceCount } from "@/lib/l-escanor-runtime-state.server";
 
 export async function handleModelsRequest(request: Request) {
   if (request.method !== "GET") {
@@ -16,10 +18,13 @@ export async function handleModelsRequest(request: Request) {
     allowPaidModels: url.searchParams.get("allowPaidModels") === "true",
   });
 
-  const catalog = await discoverModelCatalog({
-    localOnly: policy.localOnly,
-    allowPaidModels: policy.allowPaidModels,
-  });
+  const [catalog, availableDiskGb] = await Promise.all([
+    discoverModelCatalog({
+      localOnly: policy.localOnly,
+      allowPaidModels: policy.allowPaidModels,
+    }),
+    checkAvailableDiskSpaceGb(),
+  ]);
 
   return Response.json(
     {
@@ -27,6 +32,8 @@ export async function handleModelsRequest(request: Request) {
       models: catalog.models,
       providers: catalog.providers,
       hardware: catalog.hardware,
+      availableDiskGb,
+      activeInferenceRequests: getActiveInferenceCount(),
       ollamaReachable: catalog.ollamaReachable,
       ollamaBaseUrl: catalog.ollamaBaseUrl,
       checkedAt: catalog.checkedAt,

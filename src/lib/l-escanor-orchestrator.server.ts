@@ -29,6 +29,8 @@ export type HistoricalModelStat = {
   modelId: string;
   avgLatencyMs: number;
   sampleCount: number;
+  avgCorrectnessScore?: number;
+  avgTokensPerSec?: number;
 };
 
 export type OrchestratedCandidate = {
@@ -194,17 +196,33 @@ function scoreCandidate(options: {
   if (model.locality === "local") {
     score -= resourceFit.penaltyScore;
 
+    // Penalize loading an uncached heavier model when GPU utilization is already high (>85%).
+    if (
+      !model.running &&
+      catalog.hardware.gpuUtilizationPercent !== null &&
+      catalog.hardware.gpuUtilizationPercent !== undefined &&
+      catalog.hardware.gpuUtilizationPercent >= 85
+    ) {
+      score -= 10;
+    }
+
     // On low/medium tasks or constrained VRAM, prefer smaller suitable models.
     if (complexity === "low" && model.vramEstimateGb !== undefined && model.vramEstimateGb <= 4.5) {
       score += 8;
     }
   }
 
-  // Factor historical latency only when sufficient samples exist (>= 3).
+  // Factor benchmark correctness first, then latency/throughput when sufficient history exists.
   const stat = historicalStats?.find((s) => s.modelId === model.id || s.modelId === model.modelId);
-  if (stat && stat.sampleCount >= 3) {
-    if (stat.avgLatencyMs < 1500) score += 6;
-    else if (stat.avgLatencyMs > 8000) score -= 6;
+  if (stat) {
+    if (typeof stat.avgCorrectnessScore === "number") {
+      if (stat.avgCorrectnessScore >= 85) score += 12;
+      else if (stat.avgCorrectnessScore < 50) score -= 14;
+    }
+    if (stat.sampleCount >= 3) {
+      if (stat.avgLatencyMs < 1500) score += 6;
+      else if (stat.avgLatencyMs > 8000) score -= 6;
+    }
   }
 
   const reason =

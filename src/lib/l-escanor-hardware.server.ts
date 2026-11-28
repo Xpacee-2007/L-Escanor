@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
 import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 
 import type { HardwareSnapshot, ModelDescriptor } from "./l-escanor-model-types";
@@ -22,8 +24,57 @@ function parsePositiveFloat(raw: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseOptionalMetric(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /n\/a|not supported|unknown/i.test(trimmed)) return null;
+  const parsed = Number.parseFloat(trimmed);
+  return Number.isFinite(parsed) ? Number(parsed.toFixed(1)) : null;
+}
+
 function roundGb(bytes: number): number {
   return Number((bytes / (1024 * 1024 * 1024)).toFixed(2));
+}
+
+function readCpuTotals(): { idle: number; total: number } | null {
+  const cpus = os.cpus();
+  if (!Array.isArray(cpus) || cpus.length === 0) return null;
+  let idle = 0;
+  let total = 0;
+  for (const cpu of cpus) {
+    idle += cpu.times.idle;
+    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.irq + cpu.times.idle;
+  }
+  return total > 0 ? { idle, total } : null;
+}
+
+async function sampleCpuUtilizationPercent(sampleWindowMs = 100): Promise<number | null> {
+  const start = readCpuTotals();
+  if (!start) return null;
+  await new Promise((resolve) => setTimeout(resolve, sampleWindowMs));
+  const end = readCpuTotals();
+  if (!end) return null;
+
+  const totalDelta = end.total - start.total;
+  const idleDelta = end.idle - start.idle;
+  if (totalDelta <= 0) return null;
+
+  const busy = Math.max(0, Math.min(100, ((totalDelta - idleDelta) / totalDelta) * 100));
+  return Number(busy.toFixed(1));
+}
+
+export async function checkAvailableDiskSpaceGb(
+  targetPath = process.cwd(),
+): Promise<number | null> {
+  try {
+    const resolved = path.resolve(targetPath);
+    const stats = await fs.statfs(resolved);
+    const availableBytes = Number(stats.bavail) * Number(stats.bsize);
+    if (!Number.isFinite(availableBytes) || availableBytes < 0) return null;
+    return Number((availableBytes / (1024 * 1024 * 1024)).toFixed(2));
+  } catch {
+    return null;
+  }
 }
 
 async function queryNvidiaGpu(): Promise<{
@@ -31,18 +82,26 @@ async function queryNvidiaGpu(): Promise<{
   vramTotalGb: number;
   vramUsedGb: number;
   vramFreeGb: number;
+  utilizationPercent: number | null;
+  temperatureC: number | null;
+  powerWatts: number | null;
 } | null> {
   try {
     const { stdout } = await execFileAsync(
       "nvidia-smi",
-      ["--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits"],
+      [
+        "--query-gpu=name,memory.total,memory.used,memory.free,utilization.gpu,temperature.gpu,power.draw",
+        "--format=csv,noheader,nounits",
+      ],
       { timeout: GPU_QUERY_TIMEOUT_MS },
     );
 
     const firstLine = stdout.trim().split(/\r?\n/)[0];
     if (!firstLine) return null;
 
-    const [name, totalMbRaw, usedMbRaw, freeMbRaw] = firstLine.split(",").map((s) => s.trim());
+    const [name, totalMbRaw, usedMbRaw, freeMbRaw, utilRaw, tempRaw, powerRaw] = firstLine
+      .split(",")
+      .map((s) => s.trim());
     const totalMb = Number.parseFloat(totalMbRaw ?? "");
     const usedMb = Number.parseFloat(usedMbRaw ?? "");
     const freeMb = Number.parseFloat(freeMbRaw ?? "");
@@ -56,6 +115,9 @@ async function queryNvidiaGpu(): Promise<{
       vramTotalGb: Number((totalMb / 1024).toFixed(2)),
       vramUsedGb: Number.isFinite(usedMb) ? Number((usedMb / 1024).toFixed(2)) : 0,
       vramFreeGb: Number((freeMb / 1024).toFixed(2)),
+      utilizationPercent: parseOptionalMetric(utilRaw),
+      temperatureC: parseOptionalMetric(tempRaw),
+      powerWatts: parseOptionalMetric(powerRaw),
     };
   } catch {
     return null;
@@ -65,17 +127,47 @@ async function queryNvidiaGpu(): Promise<{
 export type HardwareQueryOptions = {
   env?: Record<string, string | undefined>;
   skipGpuProbe?: boolean;
+  includeCpuSample?: boolean;
 };
 
 export async function getHardwareSnapshot(
   options: HardwareQueryOptions = {},
 ): Promise<HardwareSnapshot> {
   const env = options.env ?? (typeof process !== "undefined" ? process.env : {});
-  const systemRamTotalGb = roundGb(os.totalmem());
-  const systemRamFreeGb = roundGb(os.freemem());
-  const cpuCores = os.cpus().length;
+  const totalBytes = os.totalmem();
+  const freeBytes = os.freemem();
+  const systemRamTotalGb = roundGb(totalBytes);
+  const systemRamFreeGb = roundGb(freeBytes);
+  const systemRamUsedGb = Number(Math.max(0, systemRamTotalGb - systemRamFreeGb).toFixed(2));
+  const ramUsagePercent =
+    totalBytes > 0 ? Number((((totalBytes - freeBytes) / totalBytes) * 100).toFixed(1)) : 0;
 
-  const gpu = options.skipGpuProbe ? null : await queryNvidiaGpu();
+  const cpus = os.cpus();
+  const cpuCores = cpus.length;
+  const cpuModel = cpus[0]?.model?.trim() || null;
+
+  // Node's os.loadavg() returns [0, 0, 0] on Windows, so mark unavailable honestly there.
+  const rawLoad = os.loadavg();
+  const loadAverage: [number, number, number] | null =
+    os.platform() === "win32"
+      ? null
+      : [
+          Number((rawLoad[0] ?? 0).toFixed(2)),
+          Number((rawLoad[1] ?? 0).toFixed(2)),
+          Number((rawLoad[2] ?? 0).toFixed(2)),
+        ];
+
+  const memUsage =
+    typeof process !== "undefined" && typeof process.memoryUsage === "function"
+      ? process.memoryUsage()
+      : null;
+  const processMemoryRssMb = memUsage ? Math.round(memUsage.rss / (1024 * 1024)) : undefined;
+  const processHeapUsedMb = memUsage ? Math.round(memUsage.heapUsed / (1024 * 1024)) : undefined;
+
+  const [gpu, cpuUtilizationPercent] = await Promise.all([
+    options.skipGpuProbe ? Promise.resolve(null) : queryNvidiaGpu(),
+    options.includeCpuSample ? sampleCpuUtilizationPercent(100) : Promise.resolve(null),
+  ]);
 
   const configuredVramBudgetGb = parsePositiveFloat(
     env["ESCANOR_VRAM_BUDGET_GB"],
@@ -88,12 +180,22 @@ export async function getHardwareSnapshot(
 
   return {
     cpuCores,
+    cpuModel,
+    cpuUtilizationPercent,
+    loadAverage,
     systemRamTotalGb,
+    systemRamUsedGb,
     systemRamFreeGb,
+    ramUsagePercent,
+    ...(processMemoryRssMb !== undefined ? { processMemoryRssMb } : {}),
+    ...(processHeapUsedMb !== undefined ? { processHeapUsedMb } : {}),
     gpuName: gpu?.gpuName ?? null,
     gpuVramTotalGb: gpu?.vramTotalGb ?? null,
     gpuVramFreeGb: gpu?.vramFreeGb ?? null,
     gpuVramUsedGb: gpu?.vramUsedGb ?? null,
+    gpuUtilizationPercent: gpu?.utilizationPercent ?? null,
+    gpuTemperatureC: gpu?.temperatureC ?? null,
+    gpuPowerWatts: gpu?.powerWatts ?? null,
     gpuTelemetryAvailable: Boolean(gpu),
     telemetrySource: gpu ? "nvidia-smi + node:os" : "node:os (GPU telemetry unavailable)",
     configuredVramBudgetGb,

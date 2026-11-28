@@ -22,6 +22,7 @@ import {
   resolveDescriptorPricing,
   resolveModelPricing,
 } from "./l-escanor-pricing";
+import { beginActiveInference } from "./l-escanor-runtime-state.server";
 import { accountTokenUsage, type ProviderReportedUsage } from "./l-escanor-token-accounting";
 import type { EscanorMessage, FallbackAttemptRecord, RouteMetadata } from "./l-escanor-types";
 import { classifyProviderError } from "./providers/provider-types.server";
@@ -178,7 +179,19 @@ function validateHistoricalStats(input: unknown): HistoricalModelStat[] {
       typeof sampleCount === "number" &&
       Number.isFinite(sampleCount)
     ) {
-      stats.push({ modelId, avgLatencyMs, sampleCount });
+      const avgCorrectnessScore = item["avgCorrectnessScore"];
+      const avgTokensPerSec = item["avgTokensPerSec"];
+      stats.push({
+        modelId,
+        avgLatencyMs,
+        sampleCount,
+        ...(typeof avgCorrectnessScore === "number" && Number.isFinite(avgCorrectnessScore)
+          ? { avgCorrectnessScore }
+          : {}),
+        ...(typeof avgTokensPerSec === "number" && Number.isFinite(avgTokensPerSec)
+          ? { avgTokensPerSec }
+          : {}),
+      });
     }
   }
   return stats;
@@ -472,158 +485,163 @@ export async function handleEscanorChat(
         ? err.message
         : "No eligible model could complete this request. Check Ollama or free provider configuration.",
     execute: async ({ writer }) => {
+      const releaseInference = beginActiveInference();
       const fallbackAttempts: FallbackAttemptRecord[] = [];
 
-      for (const candidate of candidates) {
-        let emittedText = false;
-        let nonRetryableFailure: string | null = null;
-        let streamedResponseText = "";
+      try {
+        for (const candidate of candidates) {
+          let emittedText = false;
+          let nonRetryableFailure: string | null = null;
+          let streamedResponseText = "";
 
-        const contextResult = optimizeConversationContext({
-          messages: messagesForModel,
-          systemPrompt: SYSTEM_PROMPT + memoryContext,
-          memoryContext,
-          budget: {
-            modelContextWindow: candidate.descriptor.contextWindow ?? 8192,
-          },
-        });
-
-        if (contextResult.report.status === "exceeds-budget") {
-          fallbackAttempts.push({
-            modelId: candidate.descriptor.id,
-            provider: candidate.descriptor.provider,
-            reason:
-              contextResult.report.limitationReason ??
-              "Conversation exceeds model context window budget.",
-          });
-          continue;
-        }
-
-        const modelMessages = await convertToModelMessages(contextResult.messages);
-
-        try {
-          const result = streamText({
-            model: candidate.createLanguageModel(),
-            system: SYSTEM_PROMPT + memoryContext,
-            messages: modelMessages,
-            abortSignal: request.signal,
-            timeout: 90_000,
-          });
-
-          const uiStream = result.toUIMessageStream<EscanorMessage>({
-            sendReasoning: false,
-            messageMetadata: ({ part }) => {
-              if (part.type !== "finish") return undefined;
-              return buildMetadataForCandidate({
-                requestId,
-                candidate,
-                task: plan.task,
-                complexity: plan.complexity,
-                routingConfidence: plan.routingConfidence,
-                promptText: latestPrompt,
-                historyText,
-                responseText: streamedResponseText,
-                startedAt,
-                fallbackAttempts,
-                contextReport: contextResult.report,
-                providerUsage: part.totalUsage,
-              });
+          const contextResult = optimizeConversationContext({
+            messages: messagesForModel,
+            systemPrompt: SYSTEM_PROMPT + memoryContext,
+            memoryContext,
+            budget: {
+              modelContextWindow: candidate.descriptor.contextWindow ?? 8192,
             },
           });
 
-          const reader = uiStream.getReader();
-          const buffered: Array<Parameters<typeof writer.write>[0]> = [];
-          let candidateFailedBeforeOutput = false;
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            if (value.type === "error") {
-              const classified = classifyProviderError(new Error(value.errorText));
-              if (!emittedText) {
-                fallbackAttempts.push({
-                  modelId: candidate.descriptor.id,
-                  provider: candidate.descriptor.provider,
-                  reason: classified.message,
-                });
-                candidateFailedBeforeOutput = true;
-                if (!classified.retryable) {
-                  nonRetryableFailure = classified.message;
-                }
-                await reader.cancel().catch(() => {});
-                break;
-              }
-              writer.write(value);
-              break;
-            }
-
-            if (value.type === "text-delta") {
-              streamedResponseText += value.delta;
-              if (!emittedText) {
-                emittedText = true;
-                for (const pendingChunk of buffered) {
-                  writer.write(pendingChunk);
-                }
-                buffered.length = 0;
-              }
-              writer.write(value);
-              continue;
-            }
-
-            if (emittedText) {
-              writer.write(value);
-            } else {
-              buffered.push(value);
-            }
-          }
-
-          if (nonRetryableFailure) {
-            throw new Error(nonRetryableFailure);
-          }
-
-          if (candidateFailedBeforeOutput) {
-            continue;
-          }
-
-          // Flush if a stream finished without text-delta (rare edge case)
-          if (!emittedText && buffered.length > 0) {
-            for (const pendingChunk of buffered) {
-              writer.write(pendingChunk);
-            }
-          }
-
-          return;
-        } catch (error) {
-          if (request.signal.aborted) {
-            throw error;
-          }
-
-          const classified = classifyProviderError(error);
-          if (!emittedText) {
+          if (contextResult.report.status === "exceeds-budget") {
             fallbackAttempts.push({
               modelId: candidate.descriptor.id,
               provider: candidate.descriptor.provider,
-              reason: classified.message,
+              reason:
+                contextResult.report.limitationReason ??
+                "Conversation exceeds model context window budget.",
             });
-            if (!classified.retryable) {
-              throw new Error(classified.message);
-            }
             continue;
           }
 
-          throw new Error(classified.message);
-        }
-      }
+          const modelMessages = await convertToModelMessages(contextResult.messages);
 
-      const summary = fallbackAttempts
-        .map((attempt) => `${attempt.modelId}: ${attempt.reason}`)
-        .join("; ");
-      throw new Error(
-        summary
-          ? `All eligible models failed (${summary}).`
-          : "No eligible model could complete this request.",
-      );
+          try {
+            const result = streamText({
+              model: candidate.createLanguageModel(),
+              system: SYSTEM_PROMPT + memoryContext,
+              messages: modelMessages,
+              abortSignal: request.signal,
+              timeout: 90_000,
+            });
+
+            const uiStream = result.toUIMessageStream<EscanorMessage>({
+              sendReasoning: false,
+              messageMetadata: ({ part }) => {
+                if (part.type !== "finish") return undefined;
+                return buildMetadataForCandidate({
+                  requestId,
+                  candidate,
+                  task: plan.task,
+                  complexity: plan.complexity,
+                  routingConfidence: plan.routingConfidence,
+                  promptText: latestPrompt,
+                  historyText,
+                  responseText: streamedResponseText,
+                  startedAt,
+                  fallbackAttempts,
+                  contextReport: contextResult.report,
+                  providerUsage: part.totalUsage,
+                });
+              },
+            });
+
+            const reader = uiStream.getReader();
+            const buffered: Array<Parameters<typeof writer.write>[0]> = [];
+            let candidateFailedBeforeOutput = false;
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+
+              if (value.type === "error") {
+                const classified = classifyProviderError(new Error(value.errorText));
+                if (!emittedText) {
+                  fallbackAttempts.push({
+                    modelId: candidate.descriptor.id,
+                    provider: candidate.descriptor.provider,
+                    reason: classified.message,
+                  });
+                  candidateFailedBeforeOutput = true;
+                  if (!classified.retryable) {
+                    nonRetryableFailure = classified.message;
+                  }
+                  await reader.cancel().catch(() => {});
+                  break;
+                }
+                writer.write(value);
+                break;
+              }
+
+              if (value.type === "text-delta") {
+                streamedResponseText += value.delta;
+                if (!emittedText) {
+                  emittedText = true;
+                  for (const pendingChunk of buffered) {
+                    writer.write(pendingChunk);
+                  }
+                  buffered.length = 0;
+                }
+                writer.write(value);
+                continue;
+              }
+
+              if (emittedText) {
+                writer.write(value);
+              } else {
+                buffered.push(value);
+              }
+            }
+
+            if (nonRetryableFailure) {
+              throw new Error(nonRetryableFailure);
+            }
+
+            if (candidateFailedBeforeOutput) {
+              continue;
+            }
+
+            // Flush if a stream finished without text-delta (rare edge case)
+            if (!emittedText && buffered.length > 0) {
+              for (const pendingChunk of buffered) {
+                writer.write(pendingChunk);
+              }
+            }
+
+            return;
+          } catch (error) {
+            if (request.signal.aborted) {
+              throw error;
+            }
+
+            const classified = classifyProviderError(error);
+            if (!emittedText) {
+              fallbackAttempts.push({
+                modelId: candidate.descriptor.id,
+                provider: candidate.descriptor.provider,
+                reason: classified.message,
+              });
+              if (!classified.retryable) {
+                throw new Error(classified.message);
+              }
+              continue;
+            }
+
+            throw new Error(classified.message);
+          }
+        }
+
+        const summary = fallbackAttempts
+          .map((attempt) => `${attempt.modelId}: ${attempt.reason}`)
+          .join("; ");
+        throw new Error(
+          summary
+            ? `All eligible models failed (${summary}).`
+            : "No eligible model could complete this request.",
+        );
+      } finally {
+        releaseInference();
+      }
     },
   });
 

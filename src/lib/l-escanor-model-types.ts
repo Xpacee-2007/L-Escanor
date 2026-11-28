@@ -26,6 +26,7 @@ export type ModelDescriptor = {
   contextWindow: number | null;
   parameterSizeLabel?: string;
   quantization?: string;
+  family?: string;
   sizeBytes?: number;
   vramEstimateGb?: number;
   running?: boolean;
@@ -53,12 +54,22 @@ export type ProviderConnectionStatus = {
 
 export type HardwareSnapshot = {
   cpuCores: number;
+  cpuModel?: string | null;
+  cpuUtilizationPercent?: number | null;
+  loadAverage?: [number, number, number] | null;
   systemRamTotalGb: number;
+  systemRamUsedGb?: number;
   systemRamFreeGb: number;
+  ramUsagePercent?: number;
+  processMemoryRssMb?: number;
+  processHeapUsedMb?: number;
   gpuName: string | null;
   gpuVramTotalGb: number | null;
   gpuVramFreeGb: number | null;
   gpuVramUsedGb: number | null;
+  gpuUtilizationPercent?: number | null;
+  gpuTemperatureC?: number | null;
+  gpuPowerWatts?: number | null;
   gpuTelemetryAvailable: boolean;
   telemetrySource: string;
   configuredVramBudgetGb: number;

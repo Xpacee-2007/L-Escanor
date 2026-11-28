@@ -45,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { resolveLocally } from "@/lib/l-escanor-router";
 import { speakEscanor, stopEscanorSpeech } from "@/lib/l-escanor-voice";
 import { getHistoricalModelStats, recordPerformance } from "../lib/l-escanor-performance";
+import { getBenchmarkRoutingStats } from "@/lib/l-escanor-benchmark";
 import { recordOptimizationComparison } from "@/lib/l-escanor-analytics";
 import { chooseRoute } from "@/lib/l-escanor-policy";
 import { optimizePrompt, type PromptOptimizationMode } from "@/lib/l-escanor-prompt-optimizer";
@@ -481,13 +482,37 @@ function ChatPanelContent({
             category: memory.category,
           }));
 
+          const perfStats = getHistoricalModelStats();
+          const benchStats = getBenchmarkRoutingStats();
+          const mergedStats = perfStats.map((stat) => {
+            const bench = benchStats.find((b) => b.modelId === stat.modelId);
+            return bench
+              ? {
+                  ...stat,
+                  avgCorrectnessScore: bench.avgCorrectnessScore,
+                  avgTokensPerSec: bench.avgTokensPerSec,
+                }
+              : stat;
+          });
+          for (const bench of benchStats) {
+            if (!mergedStats.some((m) => m.modelId === bench.modelId)) {
+              mergedStats.push({
+                modelId: bench.modelId,
+                avgLatencyMs: bench.avgLatencyMs,
+                sampleCount: bench.sampleCount,
+                avgCorrectnessScore: bench.avgCorrectnessScore,
+                avgTokensPerSec: bench.avgTokensPerSec,
+              });
+            }
+          }
+
           return {
             body: {
               ...body,
               messages,
               memories,
               policy: policyRef.current,
-              historicalStats: getHistoricalModelStats(),
+              historicalStats: mergedStats,
             },
           };
         },

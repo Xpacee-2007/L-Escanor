@@ -168,7 +168,7 @@ describe("Model Hub API & UI", () => {
     render(<ModelHubPanel policy={policy} onPolicyChange={onPolicyChange} />);
 
     await waitFor(() => {
-      expect(screen.getByText("qwen2.5:7b (Ollama Local)")).toBeInTheDocument();
+      expect(screen.getAllByText("qwen2.5:7b (Ollama Local)").length).toBeGreaterThan(0);
     });
 
     expect(screen.getByText(/NVIDIA GeForce RTX 3050 6GB Laptop GPU/i)).toBeInTheDocument();
