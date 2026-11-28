@@ -1,4 +1,3 @@
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addMemory,
@@ -15,8 +14,8 @@ describe("L-Escanor memory", () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
-  "00000000-0000-4000-8000-000000000001",
-);
+      "00000000-0000-4000-8000-000000000001",
+    );
   });
 
   it("starts with an empty memory store", () => {
@@ -36,7 +35,7 @@ describe("L-Escanor memory", () => {
     expect(readMemories()).toHaveLength(0);
   });
 
-    it("prioritizes project memories when relevance is equal", () => {
+  it("prioritizes project memories when relevance is equal", () => {
     addMemory("Ollama local runtime", "other");
     addMemory("Ollama inference engine", "project");
 
@@ -88,9 +87,7 @@ describe("L-Escanor memory", () => {
   it("rejects invalid updates", () => {
     const memory = addMemory("Original memory");
 
-    expect(
-      updateMemory(memory!.id, { content: "   " }),
-    ).toBeNull();
+    expect(updateMemory(memory!.id, { content: "   " })).toBeNull();
 
     expect(readMemories()[0]?.content).toBe("Original memory");
   });
@@ -108,9 +105,7 @@ describe("L-Escanor memory", () => {
 
     const results = retrieveMemories("Ollama Qwen");
 
-    expect(results[0]?.content).toBe(
-      "L-Escanor uses Ollama with Qwen",
-    );
+    expect(results[0]?.content).toBe("L-Escanor uses Ollama with Qwen");
   });
 
   it("supports partial keyword matches", () => {

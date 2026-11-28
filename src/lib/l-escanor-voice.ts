@@ -1,4 +1,3 @@
-
 const PREFERRED_VOICE = "Google UK English Male";
 
 export type EscanorVoiceSettings = {
@@ -14,19 +13,13 @@ function getPreferredVoice(): SpeechSynthesisVoice | null {
   return (
     voices.find((voice) => voice.name === PREFERRED_VOICE) ??
     voices.find((voice) => voice.name === "Microsoft David") ??
-    voices.find(
-      (voice) =>
-        voice.lang === "en-GB" && voice.name.toLowerCase().includes("male"),
-    ) ??
+    voices.find((voice) => voice.lang === "en-GB" && voice.name.toLowerCase().includes("male")) ??
     voices.find((voice) => voice.lang.startsWith("en")) ??
     null
   );
 }
 
-export function speakEscanor(
-  text: string,
-  settings: EscanorVoiceSettings = {},
-): boolean {
+export function speakEscanor(text: string, settings: EscanorVoiceSettings = {}): boolean {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     return false;
   }
@@ -64,11 +57,7 @@ export function speakEscanor(
       speak();
     };
 
-    synthesis.addEventListener(
-      "voiceschanged",
-      pendingVoiceChangeHandler,
-      { once: true },
-    );
+    synthesis.addEventListener("voiceschanged", pendingVoiceChangeHandler, { once: true });
 
     synthesis.getVoices();
   }

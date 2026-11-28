@@ -80,7 +80,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "L-Escanor" },
-      { name: "description", content: "Minimum necessary intelligence, delivered with sovereign confidence." },
+      {
+        name: "description",
+        content: "Minimum necessary intelligence, delivered with sovereign confidence.",
+      },
       { name: "author", content: "L-Escanor" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -92,7 +95,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Manrope:wght@400;500;600;700;800&display=swap",
+      },
       { rel: "icon", href: "/favicon.png", type: "image/png" },
     ],
   }),
@@ -119,11 +125,11 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
- return (
-  <QueryClientProvider client={queryClient}>
-    {/* Required: nested routes render here. */}
-    <Outlet />
-    <Toaster />
-  </QueryClientProvider>
-);
+  return (
+    <QueryClientProvider client={queryClient}>
+      {/* Required: nested routes render here. */}
+      <Outlet />
+      <Toaster />
+    </QueryClientProvider>
+  );
 }

@@ -1,4 +1,3 @@
-
 import { describe, expect, it, afterEach } from "vitest";
 import {
   checkToolPermission,
@@ -13,10 +12,10 @@ afterEach(() => {
 
 describe("L-Escanor Permission System", () => {
   it("uses the configured default permissions for built-in tools", () => {
-  expect(getToolPermission("calculator")).toBe("allowed");
-  expect(getToolPermission("unit_converter")).toBe("allowed");
-  expect(getToolPermission("text_analyzer")).toBe("approval-required");
-});
+    expect(getToolPermission("calculator")).toBe("allowed");
+    expect(getToolPermission("unit_converter")).toBe("allowed");
+    expect(getToolPermission("text_analyzer")).toBe("approval-required");
+  });
 
   it("allows execution of permitted tools", () => {
     const result = checkToolPermission("calculator");

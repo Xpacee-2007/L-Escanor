@@ -3,9 +3,7 @@ import { validateMemories } from "../lib/l-escanor-chat.server";
 
 describe("validateMemories", () => {
   it("accepts valid memory entries", () => {
-    const result = validateMemories([
-      { content: "My project is L-Escanor", category: "project" },
-    ]);
+    const result = validateMemories([{ content: "My project is L-Escanor", category: "project" }]);
 
     expect(result).toHaveLength(1);
     expect(result[0]?.content).toBe("My project is L-Escanor");
@@ -31,9 +29,7 @@ describe("validateMemories", () => {
   });
 
   it("rejects individual memories over 1000 characters", () => {
-    const result = validateMemories([
-      { content: "A".repeat(1001), category: "fact" },
-    ]);
+    const result = validateMemories([{ content: "A".repeat(1001), category: "fact" }]);
 
     expect(result).toEqual([]);
   });

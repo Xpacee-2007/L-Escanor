@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "katex/dist/katex.min.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -170,7 +171,10 @@
     padding: 0.25rem 0.5rem;
   }
 
-  .sun-seal { position: relative; isolation: isolate; }
+  .sun-seal {
+    position: relative;
+    isolation: isolate;
+  }
   .sun-seal::before {
     position: absolute;
     inset: 15%;
@@ -181,14 +185,32 @@
     animation: solar-pulse 4s ease-in-out infinite;
     filter: blur(18px);
   }
-  .composer-shadow { box-shadow: 0 12px 32px color-mix(in oklch, var(--foreground) 10%, transparent), 0 0 0 1px color-mix(in oklch, var(--solar) 20%, transparent); }
+  .composer-shadow {
+    box-shadow:
+      0 12px 32px color-mix(in oklch, var(--foreground) 10%, transparent),
+      0 0 0 1px color-mix(in oklch, var(--solar) 20%, transparent);
+  }
+  .katex-display {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
 }
 
 @keyframes solar-pulse {
-  0%, 100% { transform: scale(0.9); opacity: 0.48; }
-  50% { transform: scale(1.16); opacity: 0.8; }
+  0%,
+  100% {
+    transform: scale(0.9);
+    opacity: 0.48;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 0.8;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sun-seal::before { animation: none; }
+  .sun-seal::before {
+    animation: none;
+  }
 }

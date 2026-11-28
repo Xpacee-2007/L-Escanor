@@ -1,4 +1,3 @@
-
 import type { RouteMetadata } from "./l-escanor-types";
 
 const STORAGE_KEY = "l-escanor-performance-v1";
@@ -15,6 +14,10 @@ export type PerformanceRecord = {
   latencyMs: number;
   estimatedInputTokens: number;
   estimatedTokensAvoided: number;
+  measuredInputTokens?: number;
+  measuredOutputTokens?: number;
+  measuredTotalTokens?: number;
+  tokenUsageSource?: "measured" | "estimated";
 };
 
 export function readPerformanceRecords(): PerformanceRecord[] {
@@ -39,15 +42,25 @@ export function readPerformanceRecords(): PerformanceRecord[] {
       latencyMs: record.latencyMs ?? 0,
       estimatedInputTokens: record.estimatedInputTokens ?? 0,
       estimatedTokensAvoided: record.estimatedTokensAvoided ?? 0,
+      ...(typeof record.measuredInputTokens === "number"
+        ? { measuredInputTokens: record.measuredInputTokens }
+        : {}),
+      ...(typeof record.measuredOutputTokens === "number"
+        ? { measuredOutputTokens: record.measuredOutputTokens }
+        : {}),
+      ...(typeof record.measuredTotalTokens === "number"
+        ? { measuredTotalTokens: record.measuredTotalTokens }
+        : {}),
+      ...(record.tokenUsageSource === "measured" || record.tokenUsageSource === "estimated"
+        ? { tokenUsageSource: record.tokenUsageSource }
+        : {}),
     })) as PerformanceRecord[];
   } catch {
     return [];
   }
 }
 
-export function recordPerformance(
-  metadata: RouteMetadata,
-): PerformanceRecord | null {
+export function recordPerformance(metadata: RouteMetadata): PerformanceRecord | null {
   if (typeof window === "undefined") return null;
 
   const record: PerformanceRecord = {
@@ -61,6 +74,18 @@ export function recordPerformance(
     latencyMs: metadata.latencyMs,
     estimatedInputTokens: metadata.estimatedInputTokens ?? 0,
     estimatedTokensAvoided: metadata.tokensAvoided,
+    ...(metadata.measuredInputTokens !== undefined
+      ? { measuredInputTokens: metadata.measuredInputTokens }
+      : {}),
+    ...(metadata.measuredOutputTokens !== undefined
+      ? { measuredOutputTokens: metadata.measuredOutputTokens }
+      : {}),
+    ...(metadata.measuredTotalTokens !== undefined
+      ? { measuredTotalTokens: metadata.measuredTotalTokens }
+      : {}),
+    ...(metadata.tokenUsageSource !== undefined
+      ? { tokenUsageSource: metadata.tokenUsageSource }
+      : {}),
   };
 
   try {

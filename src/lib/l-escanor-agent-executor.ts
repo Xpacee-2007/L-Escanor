@@ -31,10 +31,7 @@ export async function executeAgentRequest(
   }
 
   // Check permission before executing any tool.
-  const permission = checkToolPermission(
-    plan.selectedTool,
-    approved,
-  );
+  const permission = checkToolPermission(plan.selectedTool, approved);
 
   if (!permission.allowed) {
     return {
@@ -73,10 +70,11 @@ export async function executeAgentRequest(
 
 export async function executeApprovedAgentRequest(
   approvalId: string,
+  ownerSessionId: string,
 ): Promise<AgentExecutionResult> {
   const started = Date.now();
 
-  const approval = consumeApproval(approvalId);
+  const approval = consumeApproval(approvalId, ownerSessionId);
 
   if (!approval.allowed) {
     return {
@@ -89,10 +87,7 @@ export async function executeApprovedAgentRequest(
     };
   }
 
-  const permission = checkToolPermission(
-    approval.tool,
-    true,
-  );
+  const permission = checkToolPermission(approval.tool, true);
 
   if (!permission.allowed) {
     return {
@@ -105,10 +100,7 @@ export async function executeApprovedAgentRequest(
     };
   }
 
-  const result = await executeTool(
-    approval.tool,
-    approval.input,
-  );
+  const result = await executeTool(approval.tool, approval.input);
 
   if (!result.success) {
     return {

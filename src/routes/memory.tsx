@@ -1,4 +1,3 @@
-
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Brain, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -18,13 +17,7 @@ export const Route = createFileRoute("/memory")({
   component: MemoryPage,
 });
 
-const categories: MemoryCategory[] = [
-  "preference",
-  "project",
-  "fact",
-  "instruction",
-  "other",
-];
+const categories: MemoryCategory[] = ["preference", "project", "fact", "instruction", "other"];
 
 function MemoryPage() {
   const [memories, setMemories] = useState<EscanorMemory[]>([]);
@@ -109,10 +102,7 @@ function MemoryPage() {
   const filteredMemories = memories.filter((memory) => {
     const query = search.toLowerCase().trim();
 
-    return (
-      memory.content.toLowerCase().includes(query) ||
-      memory.category.includes(query)
-    );
+    return memory.content.toLowerCase().includes(query) || memory.category.includes(query);
   });
 
   return (
@@ -120,9 +110,7 @@ function MemoryPage() {
       <div className="mx-auto max-w-5xl space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
           <div>
-            <p className="text-xs font-bold tracking-[0.2em] text-primary">
-              L-ESCANOR · PHASE 4
-            </p>
+            <p className="text-xs font-bold tracking-[0.2em] text-primary">L-ESCANOR · PHASE 4</p>
             <h1 className="mt-2 flex items-center gap-3 font-display text-3xl font-extrabold">
               <Brain className="size-8 text-primary" />
               Memory Vault
@@ -168,15 +156,11 @@ function MemoryPage() {
           />
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-            <span className="text-xs text-muted-foreground">
-              {content.length}/1000 characters
-            </span>
+            <span className="text-xs text-muted-foreground">{content.length}/1000 characters</span>
 
             <select
               value={category}
-              onChange={(event) =>
-                setCategory(event.target.value as MemoryCategory)
-              }
+              onChange={(event) => setCategory(event.target.value as MemoryCategory)}
               className="rounded-md border border-input bg-background px-3 py-2 text-sm"
             >
               {categories.map((item) => (
@@ -204,9 +188,7 @@ function MemoryPage() {
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-xl font-bold">
-                Saved memories ({memories.length})
-              </h2>
+              <h2 className="font-display text-xl font-bold">Saved memories ({memories.length})</h2>
               <p className="mt-1 text-sm text-muted-foreground">
                 Up to 500 memories can be stored in this browser.
               </p>
@@ -240,9 +222,7 @@ function MemoryPage() {
                       {memory.category}
                     </span>
 
-                    <p className="mt-3 whitespace-pre-wrap break-words text-sm">
-                      {memory.content}
-                    </p>
+                    <p className="mt-3 whitespace-pre-wrap break-words text-sm">{memory.content}</p>
 
                     <p className="mt-3 text-xs text-muted-foreground">
                       Updated: {new Date(memory.updatedAt).toLocaleString()}
@@ -275,8 +255,8 @@ function MemoryPage() {
         </section>
 
         <p className="text-center text-xs text-muted-foreground">
-          Memory is browser-local. Clearing browser storage can erase saved memories.
-          No cloud synchronization is implemented.
+          Memory is browser-local. Clearing browser storage can erase saved memories. No cloud
+          synchronization is implemented.
         </p>
       </div>
     </main>

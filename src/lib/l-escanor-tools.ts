@@ -1,4 +1,3 @@
-
 import { z } from "zod";
 import { classifyTask } from "./l-escanor-policy";
 import { resolveLocally } from "./l-escanor-router";
@@ -54,8 +53,7 @@ export function registerTool<TSchema extends z.ZodTypeAny>(
     name: definition.name,
     description: definition.description,
     inputSchema: definition.inputSchema,
-    execute: (input: unknown) =>
-      definition.execute(definition.inputSchema.parse(input)),
+    execute: (input: unknown) => definition.execute(definition.inputSchema.parse(input)),
   });
 }
 
@@ -82,10 +80,7 @@ export function hasTool(name: string): boolean {
 // EXECUTE A REGISTERED TOOL
 // ==========================================
 
-export async function executeTool(
-  name: string,
-  input: unknown,
-): Promise<ToolExecutionResult> {
+export async function executeTool(name: string, input: unknown): Promise<ToolExecutionResult> {
   const started = Date.now();
   const tool = toolRegistry.get(name);
 
@@ -111,10 +106,7 @@ export async function executeTool(
     return {
       success: false,
       tool: name,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Unknown tool execution error.",
+      error: error instanceof Error ? error.message : "Unknown tool execution error.",
       latencyMs: Date.now() - started,
     };
   }
@@ -128,9 +120,11 @@ registerTool({
   name: "calculator",
   description: "Performs safe deterministic arithmetic calculations.",
 
-  inputSchema: z.object({
-    expression: z.string().trim().min(1).max(200),
-  }).strict(),
+  inputSchema: z
+    .object({
+      expression: z.string().trim().min(1).max(200),
+    })
+    .strict(),
 
   execute: ({ expression }) => {
     if (classifyTask(expression) !== "arithmetic") {
@@ -155,9 +149,11 @@ registerTool({
   name: "unit_converter",
   description: "Converts supported units of length and mass.",
 
-  inputSchema: z.object({
-    request: z.string().trim().min(1).max(200),
-  }).strict(),
+  inputSchema: z
+    .object({
+      request: z.string().trim().min(1).max(200),
+    })
+    .strict(),
 
   execute: ({ request }) => {
     if (classifyTask(request) !== "unit-conversion") {
@@ -182,9 +178,11 @@ registerTool({
   name: "text_analyzer",
   description: "Analyzes text length, words, characters and lines.",
 
-  inputSchema: z.object({
-    text: z.string().min(1).max(10000),
-  }).strict(),
+  inputSchema: z
+    .object({
+      text: z.string().min(1).max(10000),
+    })
+    .strict(),
 
   execute: ({ text }) => {
     const words = text.trim().split(/\s+/).filter(Boolean);

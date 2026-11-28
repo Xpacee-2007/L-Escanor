@@ -1,4 +1,3 @@
-
 import type { EscanorMessage, RouteMetadata } from "./l-escanor-types";
 
 type Unit = {
@@ -68,10 +67,7 @@ function safeArithmetic(input: string): number | null {
   function parseTerm(): number {
     let value = parseUnary();
 
-    while (
-      tokens[index] === "*" ||
-      tokens[index] === "/" 
-    ) {
+    while (tokens[index] === "*" || tokens[index] === "/") {
       const operator = tokens[index++]!;
       const right = parseUnary();
 
@@ -146,12 +142,12 @@ function safeArithmetic(input: string): number | null {
   }
 }
 
-function resolveConversion(
-  prompt: string,
-): { value: number; unit: string } | null {
-  const match = prompt.trim().match(
-    /^(?:convert\s+)?(\d+(?:\.\d*)?|\.\d+)\s*(km|kilometers?|m|meters?|cm|centimeters?|kg|kilograms?|g|grams?)\s+(?:to|in)\s*(km|kilometers?|m|meters?|cm|centimeters?|kg|kilograms?|g|grams?)\s*[?.]?$/i,
-  );
+function resolveConversion(prompt: string): { value: number; unit: string } | null {
+  const match = prompt
+    .trim()
+    .match(
+      /^(?:convert\s+)?(\d+(?:\.\d*)?|\.\d+)\s*(km|kilometers?|m|meters?|cm|centimeters?|kg|kilograms?|g|grams?)\s+(?:to|in)\s*(km|kilometers?|m|meters?|cm|centimeters?|kg|kilograms?|g|grams?)\s*[?.]?$/i,
+    );
 
   if (!match) return null;
 
@@ -181,11 +177,7 @@ function formatNumber(value: number): string {
   return Number(value.toPrecision(12)).toLocaleString();
 }
 
-function makeMetadata(
-  started: number,
-  prompt: string,
-  answer: string,
-): RouteMetadata {
+function makeMetadata(started: number, prompt: string, answer: string): RouteMetadata {
   // Rough text-token estimate only; not a measured model-token saving.
   const estimatedTokens = Math.ceil((prompt.length + answer.length) / 4);
 
@@ -195,12 +187,11 @@ function makeMetadata(
 
     latencyMs: Math.max(1, Math.round(performance.now() - started)),
     tokensAvoided: estimatedTokens,
+    tokenUsageSource: "estimated",
   };
 }
 
-export function resolveLocally(
-  prompt: string,
-): { text: string; metadata: RouteMetadata } | null {
+export function resolveLocally(prompt: string): { text: string; metadata: RouteMetadata } | null {
   const started = performance.now();
 
   const conversion = resolveConversion(prompt);
@@ -245,4 +236,3 @@ export function makeLocalMessages(
     },
   ];
 }
-

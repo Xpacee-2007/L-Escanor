@@ -1,4 +1,3 @@
-
 import { generateText, Output } from "ai";
 import { ollama } from "ai-sdk-ollama";
 import { z } from "zod";
@@ -17,47 +16,37 @@ function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4);
 }
 
-function correctBasicText(text: string): string {
-  return text
-    .replace(/[ \t]+/g, " ")
-    .replace(/\s+([,.!?;:])/g, "$1")
-    .replace(/([.!?])([A-Za-z])/g, "$1 $2")
-    .trim()
-    .replace(/^([a-z])/, (match) => match.toUpperCase());
-}
-
 export async function handlePromptRecheck(request: Request) {
   if (request.method !== "POST") {
     return Response.json(
       { success: false, reason: "Method not allowed." },
-      { status: 405 },
+      { status: 405, headers: { Allow: "POST" } },
     );
   }
 
-  let body: { prompt?: unknown };
+  let rawBody: unknown;
 
   try {
-    body = await request.json();
+    rawBody = await request.json();
   } catch {
-    return Response.json(
-      { success: false, reason: "Invalid JSON request." },
-      { status: 400 },
-    );
+    return Response.json({ success: false, reason: "Invalid JSON request." }, { status: 400 });
   }
+
+  if (typeof rawBody !== "object" || rawBody === null || Array.isArray(rawBody)) {
+    return Response.json({ success: false, reason: "Invalid JSON request." }, { status: 400 });
+  }
+
+  const body = rawBody as { prompt?: unknown };
 
   if (
     typeof body.prompt !== "string" ||
     !body.prompt.trim() ||
-    body.prompt.length > MAX_PROMPT_LENGTH
+    body.prompt.trim().length > MAX_PROMPT_LENGTH
   ) {
-    return Response.json(
-      { success: false, reason: "Invalid prompt." },
-      { status: 400 },
-    );
+    return Response.json({ success: false, reason: "Invalid prompt." }, { status: 400 });
   }
 
   const originalPrompt = body.prompt.trim();
-const normalizedPrompt = correctBasicText(originalPrompt);
 
   try {
     const { output } = await generateText({
@@ -92,7 +81,9 @@ Rules:
 - If the prompt is already clear and effective, set needsImprovement to false and return it unchanged.
 - Keep improvedPrompt usable as a standalone prompt.
 - Return an empty clarificationQuestion when clarification is not needed.`,
-     prompt: `Analyze this prompt. The text may already have basic spacing and capitalization corrections. Preserve its intent and improve only what genuinely needs improvement.\n\nOriginal prompt:\n${originalPrompt}\n\nNormalized prompt:\n${normalizedPrompt}`,
+      prompt: `Analyze the original prompt below. Preserve technical names, filenames, URLs, code, formatting and the user's intent. Improve only genuine language or prompt-quality issues.
+
+${originalPrompt}`,
       maxOutputTokens: 1200,
     });
 
@@ -113,22 +104,20 @@ Rules:
     }
 
     const data = result.data;
+    const clarificationQuestion = data.needsClarification ? data.clarificationQuestion.trim() : "";
 
-    if (
-      data.needsClarification &&
-      !data.clarificationQuestion.trim()
-    ) {
+    if (data.needsClarification && !clarificationQuestion) {
       return Response.json(
         { success: false, reason: "The rechecker did not provide its clarification question." },
         { status: 502 },
       );
     }
 
-  const improvedPrompt = data.needsClarification
-  ? originalPrompt
-  : data.needsImprovement
-    ? data.improvedPrompt.trim()
-    : normalizedPrompt;
+    const improvedPrompt = data.needsClarification
+      ? originalPrompt
+      : data.needsImprovement
+        ? data.improvedPrompt.trim()
+        : originalPrompt;
 
     if (!improvedPrompt) {
       return Response.json(
@@ -136,6 +125,10 @@ Rules:
         { status: 502 },
       );
     }
+
+    const issues = data.issues.map((issue) => issue.trim()).filter(Boolean);
+    const needsImprovement =
+      !data.needsClarification && data.needsImprovement && improvedPrompt !== originalPrompt;
 
     const originalEstimatedTokens = estimateTokens(originalPrompt);
     const improvedEstimatedTokens = estimateTokens(improvedPrompt);
@@ -145,14 +138,13 @@ Rules:
         success: true,
         originalPrompt,
         improvedPrompt,
-        needsImprovement: data.needsImprovement,
-        issues: data.issues,
+        needsImprovement,
+        issues,
         needsClarification: data.needsClarification,
-        clarificationQuestion: data.clarificationQuestion,
+        clarificationQuestion,
         originalEstimatedTokens,
         improvedEstimatedTokens,
-        estimatedTokenSavings:
-          originalEstimatedTokens - improvedEstimatedTokens,
+        estimatedTokenSavings: originalEstimatedTokens - improvedEstimatedTokens,
         modelRecommendation: "Qwen 2.5 7B (local)",
         recommendationReason:
           "Qwen 2.5 7B is the currently configured local text model. Other providers have not yet been evaluated by this implementation.",
@@ -167,8 +159,7 @@ Rules:
     return Response.json(
       {
         success: false,
-        reason:
-          "Prompt rechecking failed. Check Ollama and Qwen 2.5 7B availability.",
+        reason: "Prompt rechecking failed. Check Ollama and Qwen 2.5 7B availability.",
       },
       { status: 500 },
     );

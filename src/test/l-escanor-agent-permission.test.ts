@@ -1,4 +1,3 @@
-
 import { afterEach, describe, expect, it } from "vitest";
 import { executeAgentRequest } from "../lib/l-escanor-agent-executor";
 import { setToolPermission } from "../lib/l-escanor-permissions";

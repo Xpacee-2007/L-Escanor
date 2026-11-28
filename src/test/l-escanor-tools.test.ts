@@ -1,13 +1,7 @@
-
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import {
-  executeTool,
-  hasTool,
-  listTools,
-  registerTool,
-} from "../lib/l-escanor-tools";
+import { executeTool, hasTool, listTools, registerTool } from "../lib/l-escanor-tools";
 
 describe("L-Escanor Tool Registry", () => {
   it("registers all three built-in tools", () => {

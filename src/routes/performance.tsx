@@ -1,12 +1,8 @@
-
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Activity, Clock, Gauge, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  readPerformanceRecords,
-  type PerformanceRecord,
-} from "@/lib/l-escanor-performance";
+import { readPerformanceRecords, type PerformanceRecord } from "@/lib/l-escanor-performance";
 
 export const Route = createFileRoute("/performance")({
   component: PerformancePage,
@@ -21,39 +17,25 @@ function PerformancePage() {
 
   const stats = useMemo(() => {
     const total = records.length;
-    const deterministic = records.filter(
-      (r) => r.route === "Deterministic",
-    ).length;
-    const qwen = records.filter((r) =>
-      r.route.includes("Qwen"),
-    ).length;
+    const deterministic = records.filter((r) => r.route === "Deterministic").length;
+    const qwen = records.filter((r) => r.route.includes("Qwen")).length;
     const averageLatency = total
-      ? Math.round(
-          records.reduce((sum, r) => sum + r.latencyMs, 0) / total,
-        )
+      ? Math.round(records.reduce((sum, r) => sum + r.latencyMs, 0) / total)
       : 0;
-    const estimatedAvoided = records.reduce(
-      (sum, r) => sum + r.estimatedTokensAvoided,
-      0,
-    );
+    const estimatedAvoided = records.reduce((sum, r) => sum + r.estimatedTokensAvoided, 0);
 
     return { total, deterministic, qwen, averageLatency, estimatedAvoided };
   }, [records]);
 
-  const formatLatency = (ms: number) =>
-    ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+  const formatLatency = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 
   return (
     <main className="min-h-dvh bg-background px-4 py-6 text-foreground md:px-8 md:py-10">
       <div className="mx-auto max-w-6xl space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
           <div>
-            <p className="text-xs font-bold tracking-[0.2em] text-primary">
-              L-ESCANOR · PHASE 2
-            </p>
-            <h1 className="mt-2 font-display text-3xl font-extrabold">
-              Performance Dashboard
-            </h1>
+            <p className="text-xs font-bold tracking-[0.2em] text-primary">L-ESCANOR · PHASE 2</p>
+            <h1 className="mt-2 font-display text-3xl font-extrabold">Performance Dashboard</h1>
             <p className="mt-2 text-sm text-muted-foreground">
               Local routing telemetry from this browser.
             </p>
@@ -70,7 +52,11 @@ function PerformancePage() {
           <Metric title="Total requests" value={String(stats.total)} icon={<Activity />} />
           <Metric title="Deterministic" value={String(stats.deterministic)} icon={<Zap />} />
           <Metric title="Local Qwen" value={String(stats.qwen)} icon={<Gauge />} />
-          <Metric title="Average latency" value={formatLatency(stats.averageLatency)} icon={<Clock />} />
+          <Metric
+            title="Average latency"
+            value={formatLatency(stats.averageLatency)}
+            icon={<Clock />}
+          />
         </section>
 
         <section className="rounded-xl border border-border bg-card p-5">
@@ -80,24 +66,20 @@ function PerformancePage() {
             <strong className="text-foreground">{stats.estimatedAvoided}</strong>
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
-            This is a rough character-based estimate for deterministic answers,
-            not measured model-token usage or verified cost savings.
+            This is a rough character-based estimate for deterministic answers, not measured
+            model-token usage or verified cost savings.
           </p>
           <div className="mt-5 h-3 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-primary transition-all"
               style={{
-                width: stats.total
-                  ? `${(stats.deterministic / stats.total) * 100}%`
-                  : "0%",
+                width: stats.total ? `${(stats.deterministic / stats.total) * 100}%` : "0%",
               }}
             />
           </div>
           <p className="mt-2 text-xs text-muted-foreground">
             Deterministic share:{" "}
-            {stats.total
-              ? `${((stats.deterministic / stats.total) * 100).toFixed(1)}%`
-              : "0%"}
+            {stats.total ? `${((stats.deterministic / stats.total) * 100).toFixed(1)}%` : "0%"}
           </p>
         </section>
 
@@ -132,19 +114,17 @@ function PerformancePage() {
                       <td className="whitespace-nowrap px-5 py-3 text-muted-foreground">
                         {new Date(record.timestamp).toLocaleString()}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 font-medium">
-                        {record.route}
-                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 font-medium">{record.route}</td>
                       <td className="px-5 py-3">{record.complexity}</td>
                       <td className="px-5 py-3">
-  {record.routingConfidence > 0
-    ? `${Math.round(record.routingConfidence * 100)}%`
-    : "Not recorded"}
-</td>
+                        {record.routingConfidence > 0
+                          ? `${Math.round(record.routingConfidence * 100)}%`
+                          : "Not recorded"}
+                      </td>
                       <td className="min-w-64 px-5 py-3 text-muted-foreground">
-                       {record.routeReason}
-                        </td> 
-                     <td className="whitespace-nowrap px-5 py-3">
+                        {record.routeReason}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3">
                         {formatLatency(record.latencyMs)}
                       </td>
                       <td className="px-5 py-3">{record.estimatedTokensAvoided}</td>
@@ -160,15 +140,7 @@ function PerformancePage() {
   );
 }
 
-function Metric({
-  title,
-  value,
-  icon,
-}: {
-  title: string;
-  value: string;
-  icon: React.ReactNode;
-}) {
+function Metric({ title, value, icon }: { title: string; value: string; icon: React.ReactNode }) {
   return (
     <article className="rounded-xl border border-border bg-card p-5">
       <div className="flex items-center justify-between text-muted-foreground">

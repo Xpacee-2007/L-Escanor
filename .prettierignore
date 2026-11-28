@@ -2,7 +2,16 @@ node_modules
 dist
 .output
 .vinxi
+.tanstack
+.wrangler
+.nitro
 pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+**/*.backup.ts
+**/*.bak
+**/*.phase2-backup
+**/*.before-tail-fix
+**/*.before-safe-fix
+**/*.prompt-builder-backup

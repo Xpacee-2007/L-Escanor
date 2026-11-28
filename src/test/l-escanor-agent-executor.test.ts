@@ -26,9 +26,7 @@ describe("L-Escanor Agent Executor", () => {
   it("executes text analysis requests when permitted", async () => {
     setToolPermission("text_analyzer", "allowed");
 
-    const result = await executeAgentRequest(
-      "Analyze text: Hello World",
-    );
+    const result = await executeAgentRequest("Analyze text: Hello World");
 
     expect(result.success).toBe(true);
     expect(result.tool).toBe("text_analyzer");
@@ -36,9 +34,7 @@ describe("L-Escanor Agent Executor", () => {
   });
 
   it("does not execute unsupported requests", async () => {
-    const result = await executeAgentRequest(
-      "Explain artificial intelligence",
-    );
+    const result = await executeAgentRequest("Explain artificial intelligence");
 
     expect(result.success).toBe(false);
     expect(result.tool).toBeNull();

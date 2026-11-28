@@ -1,8 +1,4 @@
-
-import {
-  classifyTask,
-  type TaskType,
-} from "./l-escanor-policy";
+import { classifyTask, type TaskType } from "./l-escanor-policy";
 
 import { hasTool } from "./l-escanor-tools";
 
@@ -60,10 +56,7 @@ export function createAgentPlan(prompt: string): AgentPlan {
       task,
       selectedTool: "text_analyzer",
       input: {
-        text: text.replace(
-          /^(?:please\s+)?(?:analyze|analyse)\s+(?:this\s+)?text\s*:\s*/i,
-          "",
-        ),
+        text: text.replace(/^(?:please\s+)?(?:analyze|analyse)\s+(?:this\s+)?text\s*:\s*/i, ""),
       },
       reason: "Text analysis request assigned to text analyzer.",
       requiresExecution: true,
@@ -74,8 +67,7 @@ export function createAgentPlan(prompt: string): AgentPlan {
     task,
     selectedTool: null,
     input: null,
-    reason:
-      "No suitable registered tool found. Use the existing language-model route.",
+    reason: "No suitable registered tool found. Use the existing language-model route.",
     requiresExecution: false,
   };
 }

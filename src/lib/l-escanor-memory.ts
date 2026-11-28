@@ -1,9 +1,4 @@
-export type MemoryCategory =
-  | "preference"
-  | "project"
-  | "fact"
-  | "instruction"
-  | "other";
+export type MemoryCategory = "preference" | "project" | "fact" | "instruction" | "other";
 
 export type EscanorMemory = {
   id: string;
@@ -54,9 +49,7 @@ export function readMemories(): EscanorMemory[] {
   if (typeof window === "undefined") return [];
 
   try {
-    const saved = JSON.parse(
-      window.localStorage.getItem(STORAGE_KEY) ?? "[]",
-    ) as unknown;
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]") as unknown;
 
     if (!Array.isArray(saved)) return [];
 
@@ -73,10 +66,7 @@ export function writeMemories(memories: EscanorMemory[]): boolean {
   if (typeof window === "undefined") return false;
 
   try {
-    window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(memories.slice(0, MAX_MEMORIES)),
-    );
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(memories.slice(0, MAX_MEMORIES)));
 
     return true;
   } catch {
@@ -94,20 +84,14 @@ export function addMemory(
 ): EscanorMemory | null {
   const cleaned = content.trim();
 
-  if (
-    !cleaned ||
-    cleaned.length > MAX_CONTENT_LENGTH ||
-    !isMemoryCategory(category)
-  ) {
+  if (!cleaned || cleaned.length > MAX_CONTENT_LENGTH || !isMemoryCategory(category)) {
     return null;
   }
 
   const memories = readMemories();
   const normalized = normalizeContent(cleaned);
 
-  const duplicate = memories.find(
-    (memory) => normalizeContent(memory.content) === normalized,
-  );
+  const duplicate = memories.find((memory) => normalizeContent(memory.content) === normalized);
 
   if (duplicate) return duplicate;
   if (memories.length >= MAX_MEMORIES) return null;
@@ -141,18 +125,12 @@ export function updateMemory(
   const category = updates.category ?? existing.category;
   const cleaned = content.trim();
 
-  if (
-    !cleaned ||
-    cleaned.length > MAX_CONTENT_LENGTH ||
-    !isMemoryCategory(category)
-  ) {
+  if (!cleaned || cleaned.length > MAX_CONTENT_LENGTH || !isMemoryCategory(category)) {
     return null;
   }
 
   const duplicate = memories.find(
-    (memory) =>
-      memory.id !== id &&
-      normalizeContent(memory.content) === normalizeContent(cleaned),
+    (memory) => memory.id !== id && normalizeContent(memory.content) === normalizeContent(cleaned),
   );
 
   if (duplicate) return null;
@@ -164,9 +142,7 @@ export function updateMemory(
     updatedAt: Date.now(),
   };
 
-  const next = memories.map((memory) =>
-    memory.id === id ? updated : memory,
-  );
+  const next = memories.map((memory) => (memory.id === id ? updated : memory));
 
   return writeMemories(next) ? updated : null;
 }
@@ -191,10 +167,7 @@ export function deleteMemory(id: string): boolean {
  * Retrieve memories using deterministic relevance scoring.
  * This is keyword-based retrieval, not semantic or embedding search.
  */
-export function retrieveMemories(
-  query: string,
-  limit = 5,
-): EscanorMemory[] {
+export function retrieveMemories(query: string, limit = 5): EscanorMemory[] {
   const cleanedQuery = query.toLowerCase().trim();
 
   if (!cleanedQuery) return [];
@@ -204,18 +177,35 @@ export function retrieveMemories(
   if (safeLimit === 0) return [];
 
   const stopWords = new Set([
-    "the", "and", "for", "with", "that",
-    "this", "from", "have", "what", "when",
-    "where", "how", "are", "was", "you",
-    "your", "about", "can", "does", "tell",
-    "please", "could", "would", "should",
+    "the",
+    "and",
+    "for",
+    "with",
+    "that",
+    "this",
+    "from",
+    "have",
+    "what",
+    "when",
+    "where",
+    "how",
+    "are",
+    "was",
+    "you",
+    "your",
+    "about",
+    "can",
+    "does",
+    "tell",
+    "please",
+    "could",
+    "would",
+    "should",
   ]);
 
   const terms = [
     ...new Set(
-      cleanedQuery
-        .split(/[^a-z0-9]+/)
-        .filter((term) => term.length > 1 && !stopWords.has(term)),
+      cleanedQuery.split(/[^a-z0-9]+/).filter((term) => term.length > 1 && !stopWords.has(term)),
     ),
   ];
 
@@ -239,9 +229,7 @@ export function retrieveMemories(
         if (uniqueContentTerms.has(term)) {
           matchedTerms += 1;
           exactMatches += 1;
-        } else if (
-          [...uniqueContentTerms].some((word) => word.includes(term))
-        ) {
+        } else if ([...uniqueContentTerms].some((word) => word.includes(term))) {
           matchedTerms += 1;
         }
       }
@@ -249,22 +237,20 @@ export function retrieveMemories(
       const coverage = matchedTerms / queryTerms.size;
 
       const categoryWeight =
-        memory.category === "project" ? 1.15 :
-        memory.category === "preference" ? 1.1 :
-        memory.category === "fact" ? 1.05 :
-        1;
+        memory.category === "project"
+          ? 1.15
+          : memory.category === "preference"
+            ? 1.1
+            : memory.category === "fact"
+              ? 1.05
+              : 1;
 
-      const score =
-        (coverage * 10 + exactMatches * 2) * categoryWeight;
+      const score = (coverage * 10 + exactMatches * 2) * categoryWeight;
 
       return { memory, score, matchedTerms };
     })
     .filter((result) => result.matchedTerms > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        b.memory.updatedAt - a.memory.updatedAt,
-    )
+    .sort((a, b) => b.score - a.score || b.memory.updatedAt - a.memory.updatedAt)
     .slice(0, safeLimit)
     .map((result) => result.memory);
 }
@@ -282,10 +268,7 @@ export function retrieveMemoriesWithinBudget(
   maxMemories = 5,
 ): EscanorMemory[] {
   const safeTokenBudget = Math.max(0, Math.floor(maxTokens));
-  const safeMemoryLimit = Math.max(
-    0,
-    Math.min(5, Math.floor(maxMemories)),
-  );
+  const safeMemoryLimit = Math.max(0, Math.min(5, Math.floor(maxMemories)));
 
   if (safeTokenBudget === 0 || safeMemoryLimit === 0) {
     return [];

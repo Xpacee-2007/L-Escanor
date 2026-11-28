@@ -1,4 +1,3 @@
-
 import { hasTool } from "./l-escanor-tools";
 
 export type ToolPermission = "allowed" | "approval-required" | "denied";
@@ -6,7 +5,7 @@ export type ToolPermission = "allowed" | "approval-required" | "denied";
 const permissions = new Map<string, ToolPermission>([
   ["calculator", "allowed"],
   ["unit_converter", "allowed"],
- ["text_analyzer", "approval-required"],
+  ["text_analyzer", "approval-required"],
 ]);
 
 export type PermissionCheck = {
@@ -15,9 +14,7 @@ export type PermissionCheck = {
   reason: string;
 };
 
-export function getToolPermission(
-  toolName: string,
-): ToolPermission {
+export function getToolPermission(toolName: string): ToolPermission {
   if (!hasTool(toolName)) {
     return "denied";
   }
@@ -25,10 +22,7 @@ export function getToolPermission(
   return permissions.get(toolName) ?? "approval-required";
 }
 
-export function checkToolPermission(
-  toolName: string,
-  approved = false,
-): PermissionCheck {
+export function checkToolPermission(toolName: string, approved = false): PermissionCheck {
   if (!hasTool(toolName)) {
     return {
       allowed: false,
@@ -62,10 +56,7 @@ export function checkToolPermission(
   };
 }
 
-export function setToolPermission(
-  toolName: string,
-  permission: ToolPermission,
-): boolean {
+export function setToolPermission(toolName: string, permission: ToolPermission): boolean {
   if (!hasTool(toolName)) {
     return false;
   }
