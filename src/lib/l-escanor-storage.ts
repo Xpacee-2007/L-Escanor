@@ -114,3 +114,13 @@ export function updateThreadMessages(id: string, messages: EscanorMessage[]): Es
   writeThreads(next);
   return next;
 }
+
+export function renameThread(id: string, title: string): EscanorThread[] {
+  const cleaned = title.trim().slice(0, 80);
+  const threads = readThreads();
+  if (!cleaned) return threads;
+
+  const next = threads.map((thread) => (thread.id === id ? { ...thread, title: cleaned } : thread));
+  writeThreads(next);
+  return next;
+}

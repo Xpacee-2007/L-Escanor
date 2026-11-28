@@ -1,27 +1,14 @@
 import { useChat } from "@ai-sdk/react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { DefaultChatTransport, type FileUIPart } from "ai";
-import {
-  Activity,
-  Brain,
-  ChevronLeft,
-  Coins,
-  Copy,
-  Menu,
-  Mic,
-  MicOff,
-  MoreHorizontal,
-  Plus,
-  ShieldCheck,
-  Sun,
-  Trash2,
-  WandSparkles,
-  X,
-} from "lucide-react";
+import { Coins, Copy, Menu, Mic, MicOff, ShieldCheck, Sun, WandSparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import emblem from "@/assets/l-escanor-emblem.png";
+import { EscanorSidebar } from "@/components/escanor-sidebar";
+import { SolarEclipseLogo } from "@/components/solar-eclipse-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   Conversation,
   ConversationContent,
@@ -50,12 +37,6 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { resolveLocally } from "@/lib/l-escanor-router";
 import { speakEscanor, stopEscanorSpeech } from "@/lib/l-escanor-voice";
 import { recordPerformance } from "../lib/l-escanor-performance";
@@ -74,6 +55,7 @@ import { retrieveMemoriesWithinBudget } from "@/lib/l-escanor-memory";
 import {
   createThread,
   readThreads,
+  renameThread,
   updateThreadMessages,
   writeThreads,
 } from "@/lib/l-escanor-storage";
@@ -154,100 +136,6 @@ type SpeechRecognitionWindow = Window & {
   SpeechRecognition?: new () => SpeechRecognitionLike;
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
-function ThreadList({
-  activeId,
-  threads,
-  onNew,
-  onDelete,
-}: {
-  activeId: string;
-  threads: EscanorThread[];
-  onNew: () => void;
-  onDelete: (id: string) => void;
-}) {
-  return (
-    <aside className="flex h-full min-h-0 w-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-20 items-center gap-3 border-b border-sidebar-border px-5">
-        <img
-          src={emblem}
-          alt="L-Escanor lion sun emblem"
-          width={1024}
-          height={1024}
-          className="size-11 object-contain"
-        />
-        <div className="min-w-0">
-          <p className="font-display text-xl font-extrabold">L-ESCANOR</p>
-          <p className="text-[10px] font-bold tracking-[0.18em] text-sidebar-muted">
-            MINIMUM. SUFFICIENT. SUPREME.
-          </p>
-        </div>
-      </div>
-      <div className="space-y-2 p-4">
-        <Button onClick={onNew} className="w-full justify-start" variant="solar">
-          <Plus /> New decree
-        </Button>
-        <Button asChild variant="outline" className="w-full justify-start">
-          <Link to="/performance">
-            <Activity className="mr-2 size-4" /> Performance
-          </Link>
-        </Button>
-        <Button asChild variant="outline" className="w-full justify-start">
-          <Link to="/memory">
-            <Brain className="mr-2 size-4" /> Memory Vault
-          </Link>
-        </Button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
-        <p className="px-2 pb-2 text-[10px] font-bold tracking-[0.18em] text-sidebar-muted">
-          YOUR AUDIENCES
-        </p>
-        <div className="space-y-1">
-          {[...threads]
-            .sort((a, b) => b.updatedAt - a.updatedAt)
-            .map((thread) => (
-              <div
-                key={thread.id}
-                className={`group flex items-center rounded-md ${thread.id === activeId ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-sidebar-muted hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"}`}
-              >
-                <Link
-                  to="/chat/$threadId"
-                  params={{ threadId: thread.id }}
-                  className="min-w-0 flex-1 px-3 py-2.5 text-sm font-medium"
-                >
-                  <span className="block truncate">{thread.title}</span>
-                </Link>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      aria-label={`Options for ${thread.title}`}
-                      variant="ghost"
-                      size="icon"
-                      className="mr-1 size-7 opacity-70 md:opacity-0 md:group-hover:opacity-100"
-                    >
-                      <MoreHorizontal />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem
-                      onClick={() => onDelete(thread.id)}
-                      className="text-destructive"
-                    >
-                      <Trash2 /> Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            ))}
-        </div>
-      </div>
-      <div className="border-t border-sidebar-border p-4 text-xs text-sidebar-muted">
-        <span className="inline-flex items-center gap-2">
-          <ShieldCheck className="size-3.5 text-solar" /> History remains in this browser
-        </span>
-      </div>
-    </aside>
-  );
-}
 function PromptInputImagePreviews() {
   const { files, remove } = usePromptInputAttachments();
 
@@ -940,28 +828,35 @@ function ChatPanelContent({
 
   const busy = agentBusy || status === "submitted" || status === "streaming";
   return (
-    <main className="flex min-h-0 flex-1 flex-col bg-background">
-      <header className="flex h-20 shrink-0 items-center justify-between border-b border-border px-4 md:px-7">
-        <div className="flex min-w-0 items-center gap-3">
+    <main className="solar-surface flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-x-hidden">
+      <header className="flex h-20 shrink-0 items-center justify-between gap-2 border-b border-border bg-card/70 px-3 backdrop-blur-sm sm:px-4 md:px-7">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
           <Button
             aria-label="Open menu"
             onClick={onOpenMenu}
             variant="ghost"
             size="icon"
-            className="lg:hidden"
+            className="shrink-0 lg:hidden"
           >
             <Menu />
           </Button>
-          <div className="min-w-0">
-            <h1 className="truncate font-display text-lg font-bold md:text-xl">{thread.title}</h1>
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-success" /> Sovereign intelligence online
+          <SolarEclipseLogo variant="icon" size="sm" decorative className="shrink-0 lg:hidden" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-display text-base font-bold sm:text-lg md:text-xl">
+              {thread.title}
+            </h1>
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+              <span className="size-1.5 shrink-0 rounded-full bg-success" />
+              <span className="truncate">Solar Sovereign orchestration ready</span>
             </p>
           </div>
         </div>
-        <div className="hidden items-center gap-2 text-xs font-bold text-muted-foreground sm:flex">
-          <Sun className="size-4 text-solar" />
-          <span>ADAPTIVE ROUTING</span>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden items-center gap-2 rounded-full border border-solar/30 bg-card px-3 py-1 text-[11px] font-bold tracking-[0.14em] text-muted-foreground sm:flex">
+            <Sun className="size-3.5 text-solar-deep dark:text-solar" />
+            <span>ADAPTIVE ROUTING</span>
+          </div>
+          <ThemeToggle compact />
         </div>
       </header>
 
@@ -971,25 +866,19 @@ function ChatPanelContent({
             {localMessages.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
                 <div className="sun-seal mb-6">
-                  <img
-                    src={emblem}
-                    alt="L-Escanor"
-                    width={1024}
-                    height={1024}
-                    className="size-28 object-contain md:size-36"
-                  />
+                  <SolarEclipseLogo variant="symbol" size="xl" animated />
                 </div>
-                <p className="mb-2 text-[10px] font-extrabold tracking-[0.28em] text-solar-deep">
-                  THE LION HAS RISEN
+                <p className="mb-2 text-[10px] font-extrabold tracking-[0.28em] text-solar-deep dark:text-solar">
+                  SOLAR SOVEREIGN
                 </p>
                 <h2 className="max-w-xl font-display text-4xl font-black leading-tight md:text-5xl">
                   Place your question
                   <br />
-                  beneath the sun.
+                  beneath the eclipse.
                 </h2>
                 <p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground">
-                  I shall spend no more intelligence than necessary—yet no less than perfection
-                  demands.
+                  Minimum necessary intelligence—precision routing across local solvers, models, and
+                  tools without wasted tokens.
                 </p>
                 <div className="mt-7 flex flex-wrap justify-center gap-2">
                   {examples.map((example) => (
@@ -997,6 +886,7 @@ function ChatPanelContent({
                       key={example}
                       variant="outline"
                       size="sm"
+                      className="border-solar/30 hover:border-solar hover:bg-accent"
                       onClick={() => submit(example)}
                     >
                       {example}
@@ -1009,14 +899,8 @@ function ChatPanelContent({
                 <Message key={message.id} from={message.role}>
                   {message.role === "assistant" && (
                     <div className="flex items-center gap-2">
-                      <img
-                        src={emblem}
-                        alt=""
-                        width={1024}
-                        height={1024}
-                        className="size-7 object-contain"
-                      />
-                      <span className="text-[10px] font-extrabold tracking-[0.16em] text-solar-deep">
+                      <SolarEclipseLogo variant="icon" size="xs" decorative />
+                      <span className="text-[10px] font-extrabold tracking-[0.18em] text-solar-deep dark:text-solar">
                         L-ESCANOR
                       </span>
                     </div>
@@ -1141,13 +1025,7 @@ function ChatPanelContent({
 
             {status === "submitted" && (
               <div className="flex items-center gap-3">
-                <img
-                  src={emblem}
-                  alt=""
-                  width={1024}
-                  height={1024}
-                  className="size-7 object-contain"
-                />
+                <SolarEclipseLogo variant="icon" size="xs" decorative />
                 <Shimmer className="text-sm font-semibold">
                   Weighing the minimum sufficient path...
                 </Shimmer>
@@ -1159,7 +1037,7 @@ function ChatPanelContent({
               </p>
             )}
           </ConversationContent>
-          <ConversationScrollButton />
+          {localMessages.length > 0 && <ConversationScrollButton />}
         </Conversation>
       </div>
 
@@ -1671,9 +1549,9 @@ function ChatPanelContent({
               </div>
             )}
           </div>
-          <div className="mb-3 rounded-xl border border-border bg-card p-3">
+          <div className="solar-card mb-3 rounded-xl p-3">
             <p className="mb-2 text-xs font-bold tracking-wider text-muted-foreground">
-              L-ESCANOR VOICE AUDITION · GOOGLE UK ENGLISH MALE
+              L-ESCANOR VOICE AUDITION · BROWSER SPEECH SYNTHESIS
             </p>
 
             <div className="flex flex-wrap gap-2">
@@ -1728,8 +1606,11 @@ function ChatPanelContent({
                 <PromptInputSubmit
                   status={status}
                   onStop={stop}
-                  disabled={!busy && false}
-                  className="bg-primary text-primary-foreground hover:bg-primary/90"
+                  disabled={
+                    agentBusy ||
+                    (!busy && !promptController.textInput.value.trim() && !hasAttachedImages)
+                  }
+                  className="bg-solar text-solar-foreground hover:bg-solar/90"
                 />
               </div>
               <PromptInputActionMenu>
@@ -1806,42 +1687,52 @@ export function LEscanorChat({ threadId }: { threadId: string }) {
     if (remaining.length === 0) writeThreads([next]);
     void navigate({ to: "/chat/$threadId", params: { threadId: next.id } });
   };
+  const rename = (id: string, title: string) => {
+    setThreads(renameThread(id, title));
+  };
   const persist = useCallback(
     (messages: EscanorMessage[]) => setThreads(updateThreadMessages(threadId, messages)),
     [threadId],
   );
   if (!hydrated)
     return (
-      <div className="flex h-dvh items-center justify-center bg-background">
-        <p className="font-display text-lg font-bold text-primary">Raising the sun...</p>
+      <div className="solar-surface flex h-dvh flex-col items-center justify-center gap-3">
+        <SolarEclipseLogo variant="symbol" size="lg" />
+        <p className="font-display text-lg font-bold tracking-[0.14em] text-solar-deep dark:text-solar">
+          SOLAR SOVEREIGN
+        </p>
       </div>
     );
   return (
     <div className="flex h-dvh overflow-hidden">
       <div className="hidden w-72 shrink-0 lg:block">
-        <ThreadList activeId={threadId} threads={threads} onNew={create} onDelete={remove} />
+        <EscanorSidebar
+          activeId={threadId}
+          threads={threads}
+          onNew={create}
+          onDelete={remove}
+          onRename={rename}
+        />
       </div>
-      {menuOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <button
-            aria-label="Close menu"
-            className="absolute inset-0 bg-overlay"
-            onClick={() => setMenuOpen(false)}
+      <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+        <SheetContent
+          side="left"
+          className="w-[min(85vw,20rem)] border-sidebar-border bg-sidebar p-0 lg:hidden [&>button]:text-sidebar-foreground"
+        >
+          <SheetTitle className="sr-only">Workspace navigation</SheetTitle>
+          <SheetDescription className="sr-only">
+            Switch conversations, navigate pages, or change theme.
+          </SheetDescription>
+          <EscanorSidebar
+            activeId={threadId}
+            threads={threads}
+            onNew={create}
+            onDelete={remove}
+            onRename={rename}
+            onNavigate={() => setMenuOpen(false)}
           />
-          <div className="relative w-[min(85vw,20rem)]">
-            <Button
-              aria-label="Close menu"
-              variant="ghost"
-              size="icon"
-              className="absolute right-2 top-3 z-10"
-              onClick={() => setMenuOpen(false)}
-            >
-              <X />
-            </Button>
-            <ThreadList activeId={threadId} threads={threads} onNew={create} onDelete={remove} />
-          </div>
-        </div>
-      )}
+        </SheetContent>
+      </Sheet>
       <ChatPanel
         key={threadId}
         thread={current}

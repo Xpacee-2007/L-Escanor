@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Brain, Pencil, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { SolarEclipseLogo } from "@/components/solar-eclipse-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   addMemory,
@@ -106,29 +108,37 @@ function MemoryPage() {
   });
 
   return (
-    <main className="min-h-dvh bg-background px-4 py-6 text-foreground md:px-8 md:py-10">
+    <main className="solar-surface min-h-dvh px-4 py-6 text-foreground md:px-8 md:py-10">
       <div className="mx-auto max-w-5xl space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
-          <div>
-            <p className="text-xs font-bold tracking-[0.2em] text-primary">L-ESCANOR · PHASE 4</p>
-            <h1 className="mt-2 flex items-center gap-3 font-display text-3xl font-extrabold">
-              <Brain className="size-8 text-primary" />
-              Memory Vault
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Manage the information L-Escanor can recall during conversations.
-            </p>
+          <div className="flex items-start gap-4">
+            <SolarEclipseLogo variant="symbol" size="md" animated={false} className="mt-1" />
+            <div>
+              <p className="text-xs font-bold tracking-[0.22em] text-solar-deep dark:text-solar">
+                SOLAR SOVEREIGN · MEMORY VAULT
+              </p>
+              <h1 className="mt-1.5 flex items-center gap-3 font-display text-3xl font-extrabold">
+                <Brain className="size-7 text-solar-deep dark:text-solar" />
+                Memory Vault
+              </h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                Manage the information L-Escanor can recall during conversations.
+              </p>
+            </div>
           </div>
 
-          <Button asChild variant="outline">
-            <Link to="/">
-              <ArrowLeft className="mr-2 size-4" />
-              Return to chat
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
+            <Button asChild variant="outline">
+              <Link to="/">
+                <ArrowLeft className="mr-2 size-4" />
+                Return to chat
+              </Link>
+            </Button>
+          </div>
         </header>
 
-        <section className="rounded-xl border border-border bg-card p-5">
+        <section className="solar-card rounded-xl p-5">
           <div className="mb-5 flex items-center justify-between gap-3">
             <div>
               <h2 className="font-display text-lg font-bold">
@@ -140,13 +150,17 @@ function MemoryPage() {
             </div>
 
             {editingId && (
-              <Button variant="ghost" size="icon" onClick={resetForm}>
+              <Button variant="ghost" size="icon" aria-label="Cancel editing" onClick={resetForm}>
                 <X className="size-4" />
               </Button>
             )}
           </div>
 
+          <label htmlFor="memory-content-input" className="mb-1.5 block text-xs font-semibold">
+            Memory content
+          </label>
           <textarea
+            id="memory-content-input"
             value={content}
             onChange={(event) => setContent(event.target.value)}
             placeholder="Example: My project is L-Escanor, an AI orchestration system..."
@@ -158,21 +172,30 @@ function MemoryPage() {
           <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-muted-foreground">{content.length}/1000 characters</span>
 
-            <select
-              value={category}
-              onChange={(event) => setCategory(event.target.value as MemoryCategory)}
-              className="rounded-md border border-input bg-background px-3 py-2 text-sm"
-            >
-              {categories.map((item) => (
-                <option key={item} value={item}>
-                  {item.charAt(0).toUpperCase() + item.slice(1)}
-                </option>
-              ))}
-            </select>
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="memory-category-select"
+                className="text-xs font-semibold text-muted-foreground"
+              >
+                Category
+              </label>
+              <select
+                id="memory-category-select"
+                value={category}
+                onChange={(event) => setCategory(event.target.value as MemoryCategory)}
+                className="rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+              >
+                {categories.map((item) => (
+                  <option key={item} value={item}>
+                    {item.charAt(0).toUpperCase() + item.slice(1)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="mt-4 flex gap-2">
-            <Button onClick={handleSave}>
+            <Button variant="solar" onClick={handleSave}>
               <Plus className="mr-2 size-4" />
               {editingId ? "Save changes" : "Save memory"}
             </Button>
@@ -194,16 +217,22 @@ function MemoryPage() {
               </p>
             </div>
 
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search memories..."
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm sm:w-64"
-            />
+            <div className="w-full sm:w-64">
+              <label htmlFor="memory-search-input" className="sr-only">
+                Search memories
+              </label>
+              <input
+                id="memory-search-input"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search memories..."
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
           </div>
 
           {filteredMemories.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-10 text-center">
+            <div className="rounded-xl border border-dashed border-border bg-card/50 p-10 text-center">
               <Brain className="mx-auto size-10 text-muted-foreground" />
               <p className="mt-3 font-semibold">No memories found</p>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -215,10 +244,10 @@ function MemoryPage() {
               {filteredMemories.map((memory) => (
                 <article
                   key={memory.id}
-                  className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-border bg-card p-4"
+                  className="solar-card flex flex-wrap items-start justify-between gap-4 rounded-xl p-4"
                 >
                   <div className="min-w-0 flex-1">
-                    <span className="inline-block rounded-full bg-muted px-3 py-1 text-xs font-semibold">
+                    <span className="inline-block rounded-full border border-solar/30 bg-muted px-3 py-1 text-xs font-semibold text-solar-deep dark:text-solar">
                       {memory.category}
                     </span>
 

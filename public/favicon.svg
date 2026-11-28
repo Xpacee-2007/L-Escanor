@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <radialGradient id="fav-corona" cx="50%" cy="50%" r="50%">
+      <stop offset="48%" stop-color="#f5c451" stop-opacity="0.95" />
+      <stop offset="76%" stop-color="#d48817" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#d48817" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="fav-ring" x1="10" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="50%" stop-color="#eab308" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0c0a09" />
+  <circle cx="32" cy="32" r="26" fill="url(#fav-corona)" />
+  <path d="M32 6 L33.8 13 L32 15 L30.2 13 Z M32 58 L33.8 51 L32 49 L30.2 51 Z M6 32 L13 30.2 L15 32 L13 33.8 Z M58 32 L51 30.2 L49 32 L51 33.8 Z" fill="#f5c451" />
+  <circle cx="32" cy="32" r="16.5" stroke="url(#fav-ring)" stroke-width="2.5" />
+  <circle cx="30.5" cy="32" r="13.5" fill="#0c0a09" />
+  <circle cx="43.5" cy="24.5" r="2" fill="#fef08a" />
+</svg>

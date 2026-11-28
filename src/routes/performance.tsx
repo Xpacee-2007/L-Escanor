@@ -1,6 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Activity, Clock, Gauge, Zap } from "lucide-react";
+import { SolarEclipseLogo } from "@/components/solar-eclipse-logo";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { readPerformanceRecords, type PerformanceRecord } from "@/lib/l-escanor-performance";
 
@@ -30,22 +32,30 @@ function PerformancePage() {
   const formatLatency = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`);
 
   return (
-    <main className="min-h-dvh bg-background px-4 py-6 text-foreground md:px-8 md:py-10">
+    <main className="solar-surface min-h-dvh px-4 py-6 text-foreground md:px-8 md:py-10">
       <div className="mx-auto max-w-6xl space-y-8">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-6">
-          <div>
-            <p className="text-xs font-bold tracking-[0.2em] text-primary">L-ESCANOR · PHASE 2</p>
-            <h1 className="mt-2 font-display text-3xl font-extrabold">Performance Dashboard</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Local routing telemetry from this browser.
-            </p>
+          <div className="flex items-start gap-4">
+            <SolarEclipseLogo variant="symbol" size="md" animated={false} className="mt-1" />
+            <div>
+              <p className="text-xs font-bold tracking-[0.22em] text-solar-deep dark:text-solar">
+                SOLAR SOVEREIGN · TELEMETRY
+              </p>
+              <h1 className="mt-1.5 font-display text-3xl font-extrabold">Performance Dashboard</h1>
+              <p className="mt-1.5 text-sm text-muted-foreground">
+                Local routing telemetry from this browser.
+              </p>
+            </div>
           </div>
-          <Button asChild variant="outline">
-            <Link to="/">
-              <ArrowLeft className="mr-2 size-4" />
-              Return to chat
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            <ThemeToggle compact />
+            <Button asChild variant="outline">
+              <Link to="/">
+                <ArrowLeft className="mr-2 size-4" />
+                Return to chat
+              </Link>
+            </Button>
+          </div>
         </header>
 
         <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -59,7 +69,7 @@ function PerformancePage() {
           />
         </section>
 
-        <section className="rounded-xl border border-border bg-card p-5">
+        <section className="solar-card rounded-xl p-5">
           <h2 className="font-display text-lg font-bold">Efficiency overview</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             Estimated tokens avoided:{" "}
@@ -71,7 +81,7 @@ function PerformancePage() {
           </p>
           <div className="mt-5 h-3 overflow-hidden rounded-full bg-muted">
             <div
-              className="h-full rounded-full bg-primary transition-all"
+              className="h-full rounded-full bg-solar transition-all"
               style={{
                 width: stats.total ? `${(stats.deterministic / stats.total) * 100}%` : "0%",
               }}
@@ -83,7 +93,7 @@ function PerformancePage() {
           </p>
         </section>
 
-        <section className="overflow-hidden rounded-xl border border-border bg-card">
+        <section className="solar-card overflow-hidden rounded-xl">
           <div className="border-b border-border p-5">
             <h2 className="font-display text-lg font-bold">Recent requests</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -142,10 +152,10 @@ function PerformancePage() {
 
 function Metric({ title, value, icon }: { title: string; value: string; icon: React.ReactNode }) {
   return (
-    <article className="rounded-xl border border-border bg-card p-5">
+    <article className="solar-card rounded-xl p-5">
       <div className="flex items-center justify-between text-muted-foreground">
         <p className="text-sm">{title}</p>
-        <span className="size-5 text-primary">{icon}</span>
+        <span className="size-5 text-solar-deep dark:text-solar">{icon}</span>
       </div>
       <p className="mt-4 font-display text-3xl font-extrabold">{value}</p>
     </article>
