@@ -1,11 +1,15 @@
 import { useChat } from "@ai-sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import { DefaultChatTransport, type FileUIPart } from "ai";
-import { Coins, Copy, Menu, Mic, MicOff, ShieldCheck, Sun, WandSparkles, X } from "lucide-react";
+import { Copy, Menu, Mic, MicOff, ShieldCheck, Sun, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EscanorSidebar } from "@/components/escanor-sidebar";
+import {
+  PromptIntelligencePanel,
+  type PromptActiveTool,
+} from "@/components/prompt-intelligence-panel";
 import { SolarEclipseLogo } from "@/components/solar-eclipse-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -42,15 +46,6 @@ import { speakEscanor, stopEscanorSpeech } from "@/lib/l-escanor-voice";
 import { recordPerformance } from "../lib/l-escanor-performance";
 import { chooseRoute } from "@/lib/l-escanor-policy";
 import { analyzePromptCostAndSuggestions, formatUsd } from "@/lib/l-escanor-cost";
-import {
-  buildStructuredPrompt,
-  PROMPT_FORMATS,
-  PROMPT_ROLES,
-  PROMPT_TONES,
-  type PromptFormatId,
-  type PromptRoleId,
-  type PromptToneId,
-} from "@/lib/l-escanor-prompt-builder";
 import { retrieveMemoriesWithinBudget } from "@/lib/l-escanor-memory";
 import {
   createThread,
@@ -92,20 +87,6 @@ type PendingApproval = {
   prompt: string;
 };
 
-type PromptRecheckResult = {
-  success: true;
-  originalPrompt: string;
-  improvedPrompt: string;
-  needsImprovement: boolean;
-  issues: string[];
-  needsClarification: boolean;
-  clarificationQuestion: string;
-  originalEstimatedTokens: number;
-  improvedEstimatedTokens: number;
-  estimatedTokenSavings: number;
-  modelRecommendation: string;
-  recommendationReason: string;
-};
 type SpeechRecognitionResultLike = {
   isFinal: boolean;
   0: { transcript: string };
@@ -220,130 +201,19 @@ function ChatPanelContent({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const speechBaseTextRef = useRef("");
   const [isListening, setIsListening] = useState(false);
-  const [builderOpen, setBuilderOpen] = useState(false);
-  const [recheckerOpen, setRecheckerOpen] = useState(false);
-  const [costAdvisorOpen, setCostAdvisorOpen] = useState(false);
+  const [activePromptTool, setActivePromptTool] = useState<PromptActiveTool>("none");
   const [inputRateInput, setInputRateInput] = useState("0");
   const [outputRateInput, setOutputRateInput] = useState("0");
   const [builderDraft, setBuilderDraft] = useState("");
-  const [builderRole, setBuilderRole] = useState<PromptRoleId>("general");
-  const [builderCustomRole, setBuilderCustomRole] = useState("");
-  const [builderFormat, setBuilderFormat] = useState<PromptFormatId>("structured");
-  const [builderTone, setBuilderTone] = useState<PromptToneId>("balanced");
-  const [builderConstraints, setBuilderConstraints] = useState("");
   const [recheckerDraft, setRecheckerDraft] = useState("");
-  const [recheckerResult, setRecheckerResult] = useState<PromptRecheckResult | null>(null);
-  const [recheckerBusy, setRecheckerBusy] = useState(false);
 
-  const builtPrompt = useMemo(
-    () =>
-      buildStructuredPrompt({
-        objective: builderDraft,
-        role: builderRole,
-        customRole: builderCustomRole,
-        format: builderFormat,
-        tone: builderTone,
-        constraints: builderConstraints,
-      }),
-    [builderDraft, builderRole, builderCustomRole, builderFormat, builderTone, builderConstraints],
+  const applyPromptToChat = useCallback(
+    (prompt: string, successMessage: string) => {
+      promptController.textInput.setInput(prompt);
+      toast.success(successMessage);
+    },
+    [promptController],
   );
-
-  const resetPromptBuilder = useCallback(() => {
-    setBuilderDraft("");
-    setBuilderRole("general");
-    setBuilderCustomRole("");
-    setBuilderFormat("structured");
-    setBuilderTone("balanced");
-    setBuilderConstraints("");
-  }, []);
-
-  const togglePromptBuilder = useCallback(() => {
-    if (builderOpen) {
-      setBuilderOpen(false);
-      return;
-    }
-
-    setRecheckerOpen(false);
-    setCostAdvisorOpen(false);
-    if (!builderDraft.trim() && promptController.textInput.value.trim()) {
-      setBuilderDraft(promptController.textInput.value);
-    }
-    setBuilderOpen(true);
-  }, [builderDraft, builderOpen, promptController]);
-
-  const openPromptRechecker = useCallback(() => {
-    if (recheckerOpen) {
-      setRecheckerOpen(false);
-      return;
-    }
-
-    setBuilderOpen(false);
-    setCostAdvisorOpen(false);
-    setRecheckerDraft(promptController.textInput.value);
-    setRecheckerResult(null);
-    setRecheckerOpen(true);
-  }, [promptController, recheckerOpen]);
-
-  const toggleCostAdvisor = useCallback(() => {
-    if (costAdvisorOpen) {
-      setCostAdvisorOpen(false);
-      return;
-    }
-
-    setBuilderOpen(false);
-    setRecheckerOpen(false);
-    setCostAdvisorOpen(true);
-  }, [costAdvisorOpen]);
-
-  const runPromptRecheck = useCallback(async () => {
-    const prompt = recheckerDraft.trim();
-
-    if (!prompt) {
-      toast.error("Enter a prompt to recheck.");
-      return;
-    }
-
-    if (prompt.length > 10_000) {
-      toast.error("Prompt exceeds the 10,000-character rechecker limit.");
-      return;
-    }
-
-    setRecheckerBusy(true);
-    setRecheckerResult(null);
-
-    try {
-      const response = await fetch("/api/prompt-recheck", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        PromptRecheckResult | { success?: false; reason?: string } | null;
-
-      if (!response.ok || !payload || payload.success !== true) {
-        toast.error(
-          payload && "reason" in payload && payload.reason
-            ? payload.reason
-            : "Prompt rechecking is unavailable right now.",
-        );
-        return;
-      }
-
-      setRecheckerResult(payload);
-    } catch {
-      toast.error("Could not reach the Prompt Rechecker.");
-    } finally {
-      setRecheckerBusy(false);
-    }
-  }, [recheckerDraft]);
-
-  const applyRecheckedPrompt = useCallback(() => {
-    if (!recheckerResult) return;
-
-    promptController.textInput.setInput(recheckerResult.improvedPrompt);
-    setRecheckerOpen(false);
-    toast.success("Rechecked prompt added to chat.");
-  }, [promptController, recheckerResult]);
 
   const toggleVoiceInput = useCallback(() => {
     if (recognitionRef.current) {
@@ -443,7 +313,7 @@ function ChatPanelContent({
   );
 
   const costAnalysis = useMemo(() => {
-    if (!costAdvisorOpen) return null;
+    if (activePromptTool !== "cost") return null;
 
     return analyzePromptCostAndSuggestions({
       prompt: promptController.textInput.value,
@@ -453,7 +323,7 @@ function ChatPanelContent({
       outputRatePerMillion: Number.parseFloat(outputRateInput) || 0,
     });
   }, [
-    costAdvisorOpen,
+    activePromptTool,
     hasAttachedImages,
     inputRateInput,
     localMessages,
@@ -1043,512 +913,165 @@ function ChatPanelContent({
 
       <div className="shrink-0 px-4 pb-4 md:px-8 md:pb-6">
         <div className="mx-auto max-w-3xl">
-          <div className="mb-3">
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-expanded={builderOpen}
-                onClick={togglePromptBuilder}
-              >
-                <WandSparkles className="mr-2 size-4" /> Prompt Builder
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-expanded={recheckerOpen}
-                onClick={openPromptRechecker}
-                disabled={recheckerBusy}
-              >
-                <ShieldCheck className="mr-2 size-4" /> Prompt Rechecker
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-expanded={costAdvisorOpen}
-                onClick={toggleCostAdvisor}
-              >
-                <Coins className="mr-2 size-4" /> Cost Advisor
-              </Button>
-            </div>
-            {builderOpen && (
-              <div
-                aria-label="Prompt Builder"
-                className="mt-3 space-y-3 rounded-xl border border-solar/30 bg-card p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display font-bold">Prompt Builder</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Build or rebuild a structured prompt from a rough idea. Runs locally without
-                      AI tokens.
-                    </p>
-                  </div>
-                  {builtPrompt && (
-                    <span className="text-[11px] font-medium text-muted-foreground">
-                      ~{builtPrompt.estimatedTokens} est. tokens
-                    </span>
-                  )}
-                </div>
-
+          <PromptIntelligencePanel
+            activeTool={activePromptTool}
+            onActiveToolChange={setActivePromptTool}
+            chatInputValue={promptController.textInput.value}
+            onApplyToChat={applyPromptToChat}
+            builderDraft={builderDraft}
+            onBuilderDraftChange={setBuilderDraft}
+            recheckerDraft={recheckerDraft}
+            onRecheckerDraftChange={setRecheckerDraft}
+          />
+          {activePromptTool === "cost" && costAnalysis && (
+            <div
+              aria-label="API Cost Suggestion"
+              className="solar-card mb-3 space-y-3 rounded-xl border-solar/30 p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <label htmlFor="prompt-builder-draft" className="block text-xs font-semibold">
-                    Your objective
+                  <h3 className="font-display font-bold">API Cost Suggestion</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Inspect route selection, estimated tokens, and user-supplied cloud API cost
+                    comparison.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setActivePromptTool("none")}
+                >
+                  Close
+                </Button>
+              </div>
+
+              <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <p className="font-semibold text-muted-foreground">Configured route</p>
+                  <p className="mt-0.5 font-bold text-foreground">{costAnalysis.configuredModel}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Task: {costAnalysis.task} · Complexity: {costAnalysis.complexity}
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-muted-foreground">Estimated tokens</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    ~{costAnalysis.totalEstimatedInputTokens} in /{" "}
+                    {costAnalysis.estimatedOutputTokens.min ===
+                    costAnalysis.estimatedOutputTokens.max
+                      ? `${costAnalysis.estimatedOutputTokens.min}`
+                      : `${costAnalysis.estimatedOutputTokens.min}–${costAnalysis.estimatedOutputTokens.max}`}{" "}
+                    out
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Prompt ~{costAnalysis.promptInputTokens} + history ~
+                    {costAnalysis.historyInputTokens} (heuristic)
+                  </p>
+                </div>
+                <div>
+                  <p className="font-semibold text-muted-foreground">Scenario API cost</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {costAnalysis.estimatedCostMin.totalCostUsd ===
+                    costAnalysis.estimatedCostMax.totalCostUsd
+                      ? formatUsd(costAnalysis.estimatedCostMin.totalCostUsd)
+                      : `${formatUsd(costAnalysis.estimatedCostMin.totalCostUsd)} – ${formatUsd(costAnalysis.estimatedCostMax.totalCostUsd)}`}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Local Ollama: $0.00/token (uses local compute)
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="cost-input-rate" className="block text-xs font-semibold">
+                    Input rate ($ / 1M tokens)
                   </label>
-                  <textarea
-                    id="prompt-builder-draft"
-                    value={builderDraft}
-                    onChange={(event) => setBuilderDraft(event.target.value)}
-                    placeholder="Describe what you want the AI to do..."
-                    className="mt-1 min-h-24 w-full resize-y rounded-md border border-border bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-primary"
+                  <input
+                    id="cost-input-rate"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={inputRateInput}
+                    onChange={(event) => setInputRateInput(event.target.value)}
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <label htmlFor="prompt-builder-role" className="block text-xs font-semibold">
-                      Role
-                    </label>
-                    <select
-                      id="prompt-builder-role"
-                      value={builderRole}
-                      onChange={(event) => setBuilderRole(event.target.value as PromptRoleId)}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    >
-                      {PROMPT_ROLES.map((role) => (
-                        <option key={role.id} value={role.id}>
-                          {role.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="prompt-builder-format" className="block text-xs font-semibold">
-                      Output format
-                    </label>
-                    <select
-                      id="prompt-builder-format"
-                      value={builderFormat}
-                      onChange={(event) => setBuilderFormat(event.target.value as PromptFormatId)}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    >
-                      {PROMPT_FORMATS.map((format) => (
-                        <option key={format.id} value={format.id}>
-                          {format.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label htmlFor="prompt-builder-tone" className="block text-xs font-semibold">
-                      Style
-                    </label>
-                    <select
-                      id="prompt-builder-tone"
-                      value={builderTone}
-                      onChange={(event) => setBuilderTone(event.target.value as PromptToneId)}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    >
-                      {PROMPT_TONES.map((tone) => (
-                        <option key={tone.id} value={tone.id}>
-                          {tone.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="prompt-builder-custom-role"
-                      className="block text-xs font-semibold"
-                    >
-                      Custom role (optional)
-                    </label>
-                    <input
-                      id="prompt-builder-custom-role"
-                      type="text"
-                      value={builderCustomRole}
-                      onChange={(event) => setBuilderCustomRole(event.target.value)}
-                      placeholder="e.g. an experienced React architect"
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="prompt-builder-constraints"
-                      className="block text-xs font-semibold"
-                    >
-                      Constraints (optional, one per line)
-                    </label>
-                    <textarea
-                      id="prompt-builder-constraints"
-                      value={builderConstraints}
-                      onChange={(event) => setBuilderConstraints(event.target.value)}
-                      placeholder="e.g. Keep under 150 words"
-                      className="mt-1 h-16 w-full resize-y rounded-md border border-border bg-background p-2 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-
-                {builtPrompt && (
-                  <div className="rounded-lg border border-border bg-muted/40 p-3">
-                    <p className="text-xs font-semibold text-foreground">Structured preview</p>
-                    <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-sans text-xs text-foreground">
-                      {builtPrompt.prompt}
-                    </pre>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setBuilderOpen(false);
-                      resetPromptBuilder();
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={!builtPrompt}
-                    onClick={() => {
-                      if (!builtPrompt) return;
-                      setRecheckerDraft(builtPrompt.prompt);
-                      setRecheckerResult(null);
-                      setBuilderOpen(false);
-                      setRecheckerOpen(true);
-                    }}
-                  >
-                    <ShieldCheck className="mr-2 size-4" /> Recheck prompt
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="solar"
-                    disabled={!builtPrompt}
-                    onClick={() => {
-                      if (!builtPrompt) return;
-                      promptController.textInput.setInput(builtPrompt.prompt);
-                      setBuilderOpen(false);
-                      resetPromptBuilder();
-                      toast.success("Structured prompt added to chat");
-                    }}
-                  >
-                    <WandSparkles className="mr-2 size-4" /> Build prompt
-                  </Button>
+                <div>
+                  <label htmlFor="cost-output-rate" className="block text-xs font-semibold">
+                    Output rate ($ / 1M tokens)
+                  </label>
+                  <input
+                    id="cost-output-rate"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={outputRateInput}
+                    onChange={(event) => setOutputRateInput(event.target.value)}
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
+                  />
                 </div>
               </div>
-            )}
-            {recheckerOpen && (
-              <div
-                aria-label="Prompt Rechecker"
-                className="mt-3 space-y-3 rounded-xl border border-solar/30 bg-card p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display font-bold">Prompt Rechecker</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Analyze clarity, grammar, and token impact using local Qwen 2.5 7B before
-                      sending.
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-medium text-muted-foreground">
-                    {recheckerDraft.trim().length} / 10,000 chars
-                  </span>
-                </div>
 
-                <label htmlFor="prompt-rechecker-draft" className="block text-xs font-semibold">
-                  Prompt to recheck
-                </label>
-                <textarea
-                  id="prompt-rechecker-draft"
-                  value={recheckerDraft}
-                  onChange={(event) => setRecheckerDraft(event.target.value)}
-                  placeholder="Paste or write a prompt to check before sending..."
-                  className="min-h-24 w-full resize-y rounded-md border border-border bg-background p-3 text-sm outline-none focus:ring-2 focus:ring-primary"
-                />
-
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setRecheckerOpen(false);
-                      setRecheckerResult(null);
-                    }}
-                  >
-                    Close
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="solar"
-                    disabled={recheckerBusy || !recheckerDraft.trim()}
-                    onClick={() => void runPromptRecheck()}
-                  >
-                    <ShieldCheck className="mr-2 size-4" />
-                    {recheckerBusy ? "Rechecking..." : "Recheck prompt"}
-                  </Button>
-                </div>
-
-                {recheckerResult && (
-                  <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold tracking-wide text-foreground">
-                        {recheckerResult.needsClarification
-                          ? "Clarification needed"
-                          : recheckerResult.needsImprovement
-                            ? "Suggested improvement"
-                            : "Prompt is already clear"}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        Est. {recheckerResult.originalEstimatedTokens} →{" "}
-                        {recheckerResult.improvedEstimatedTokens} tokens
-                        {recheckerResult.estimatedTokenSavings > 0
-                          ? ` (${recheckerResult.estimatedTokenSavings} fewer)`
-                          : recheckerResult.estimatedTokenSavings < 0
-                            ? ` (+${Math.abs(recheckerResult.estimatedTokenSavings)} more)`
-                            : " (unchanged)"}
-                      </span>
-                    </div>
-
-                    {recheckerResult.needsClarification && (
-                      <div className="rounded-md border border-solar/40 bg-background p-2.5 text-xs">
-                        <p className="font-semibold text-foreground">Clarification question:</p>
-                        <p className="mt-1 text-muted-foreground">
-                          {recheckerResult.clarificationQuestion}
-                        </p>
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-foreground">Optimization suggestions</p>
+                <ul className="space-y-2">
+                  {costAnalysis.suggestions.map((suggestion) => (
+                    <li
+                      key={suggestion.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-foreground">{suggestion.title}</p>
+                        <p className="mt-0.5 text-muted-foreground">{suggestion.detail}</p>
                       </div>
-                    )}
-
-                    {recheckerResult.issues.length > 0 && (
-                      <div>
-                        <p className="text-xs font-semibold text-foreground">Notes:</p>
-                        <ul className="mt-1 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-                          {recheckerResult.issues.map((issue, index) => (
-                            <li key={`${index}-${issue}`}>{issue}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {!recheckerResult.needsClarification && (
-                      <div>
-                        <p className="text-xs font-semibold text-foreground">
-                          {recheckerResult.needsImprovement
-                            ? "Improved prompt:"
-                            : "Validated prompt:"}
-                        </p>
-                        <pre className="mt-1 whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-sans text-xs text-foreground">
-                          {recheckerResult.improvedPrompt}
-                        </pre>
-                      </div>
-                    )}
-
-                    <p className="text-[11px] text-muted-foreground">
-                      Model: {recheckerResult.modelRecommendation} —{" "}
-                      {recheckerResult.recommendationReason}
-                    </p>
-
-                    <div className="flex flex-wrap justify-end gap-2">
-                      {!recheckerResult.needsClarification && (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setBuilderDraft(recheckerResult.improvedPrompt);
-                              setRecheckerOpen(false);
-                              setBuilderOpen(true);
-                            }}
-                          >
-                            <WandSparkles className="mr-2 size-4" /> Rebuild in Prompt Builder
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="solar"
-                            onClick={applyRecheckedPrompt}
-                          >
-                            Use in chat
-                          </Button>
-                        </>
+                      {suggestion.action === "trim-filler" && costAnalysis.trimmedPrompt && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (!costAnalysis.trimmedPrompt) return;
+                            promptController.textInput.setInput(costAnalysis.trimmedPrompt);
+                            toast.success("Trimmed filler from prompt.");
+                          }}
+                        >
+                          Trim filler
+                        </Button>
                       )}
-                    </div>
-                  </div>
-                )}
+                      {suggestion.action === "rebuild" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setBuilderDraft(promptController.textInput.value);
+                            setActivePromptTool("builder");
+                          }}
+                        >
+                          Open in Prompt Builder
+                        </Button>
+                      )}
+                      {suggestion.action === "recheck" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setRecheckerDraft(promptController.textInput.value);
+                            setActivePromptTool("rechecker");
+                          }}
+                        >
+                          Check in Prompt Rechecker
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </div>
-            )}
-            {costAdvisorOpen && costAnalysis && (
-              <div
-                aria-label="API Cost Suggestion"
-                className="mt-3 space-y-3 rounded-xl border border-solar/30 bg-card p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="font-display font-bold">API Cost Suggestion</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Inspect route selection, estimated tokens, and user-supplied cloud API cost
-                      comparison.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setCostAdvisorOpen(false)}
-                  >
-                    Close
-                  </Button>
-                </div>
-
-                <div className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs sm:grid-cols-3">
-                  <div>
-                    <p className="font-semibold text-muted-foreground">Configured route</p>
-                    <p className="mt-0.5 font-bold text-foreground">
-                      {costAnalysis.configuredModel}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Task: {costAnalysis.task} · Complexity: {costAnalysis.complexity}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-muted-foreground">Estimated tokens</p>
-                    <p className="mt-0.5 font-bold text-foreground">
-                      ~{costAnalysis.totalEstimatedInputTokens} in /{" "}
-                      {costAnalysis.estimatedOutputTokens.min ===
-                      costAnalysis.estimatedOutputTokens.max
-                        ? `${costAnalysis.estimatedOutputTokens.min}`
-                        : `${costAnalysis.estimatedOutputTokens.min}–${costAnalysis.estimatedOutputTokens.max}`}{" "}
-                      out
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Prompt ~{costAnalysis.promptInputTokens} + history ~
-                      {costAnalysis.historyInputTokens} (heuristic)
-                    </p>
-                  </div>
-                  <div>
-                    <p className="font-semibold text-muted-foreground">Scenario API cost</p>
-                    <p className="mt-0.5 font-bold text-foreground">
-                      {costAnalysis.estimatedCostMin.totalCostUsd ===
-                      costAnalysis.estimatedCostMax.totalCostUsd
-                        ? formatUsd(costAnalysis.estimatedCostMin.totalCostUsd)
-                        : `${formatUsd(costAnalysis.estimatedCostMin.totalCostUsd)} – ${formatUsd(costAnalysis.estimatedCostMax.totalCostUsd)}`}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      Local Ollama: $0.00/token (uses local compute)
-                    </p>
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="cost-input-rate" className="block text-xs font-semibold">
-                      Input rate ($ / 1M tokens)
-                    </label>
-                    <input
-                      id="cost-input-rate"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={inputRateInput}
-                      onChange={(event) => setInputRateInput(event.target.value)}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="cost-output-rate" className="block text-xs font-semibold">
-                      Output rate ($ / 1M tokens)
-                    </label>
-                    <input
-                      id="cost-output-rate"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={outputRateInput}
-                      onChange={(event) => setOutputRateInput(event.target.value)}
-                      className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2.5 text-xs outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold text-foreground">Optimization suggestions</p>
-                  <ul className="space-y-2">
-                    {costAnalysis.suggestions.map((suggestion) => (
-                      <li
-                        key={suggestion.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-2.5 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-foreground">{suggestion.title}</p>
-                          <p className="mt-0.5 text-muted-foreground">{suggestion.detail}</p>
-                        </div>
-                        {suggestion.action === "trim-filler" && costAnalysis.trimmedPrompt && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              if (!costAnalysis.trimmedPrompt) return;
-                              promptController.textInput.setInput(costAnalysis.trimmedPrompt);
-                              toast.success("Trimmed filler from prompt.");
-                            }}
-                          >
-                            Trim filler
-                          </Button>
-                        )}
-                        {suggestion.action === "rebuild" && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setBuilderDraft(promptController.textInput.value);
-                              setCostAdvisorOpen(false);
-                              setBuilderOpen(true);
-                            }}
-                          >
-                            Open in Prompt Builder
-                          </Button>
-                        )}
-                        {suggestion.action === "recheck" && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setRecheckerDraft(promptController.textInput.value);
-                              setRecheckerResult(null);
-                              setCostAdvisorOpen(false);
-                              setRecheckerOpen(true);
-                            }}
-                          >
-                            Check in Prompt Rechecker
-                          </Button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
           <div className="solar-card mb-3 rounded-xl p-3">
             <p className="mb-2 text-xs font-bold tracking-wider text-muted-foreground">
               L-ESCANOR VOICE AUDITION · BROWSER SPEECH SYNTHESIS
