@@ -6,6 +6,7 @@ import {
   type UIMessage,
 } from "ai";
 
+import { optimizeConversationContext, type ContextOptimizationReport } from "./l-escanor-context";
 import {
   discoverModelCatalog,
   type CatalogDiscoveryOptions,
@@ -16,6 +17,12 @@ import {
   type HistoricalModelStat,
   type OrchestratedCandidate,
 } from "./l-escanor-orchestrator.server";
+import {
+  calculateModelRequestCost,
+  resolveDescriptorPricing,
+  resolveModelPricing,
+} from "./l-escanor-pricing";
+import { accountTokenUsage, type ProviderReportedUsage } from "./l-escanor-token-accounting";
 import type { EscanorMessage, FallbackAttemptRecord, RouteMetadata } from "./l-escanor-types";
 import { classifyProviderError } from "./providers/provider-types.server";
 
@@ -178,28 +185,32 @@ function validateHistoricalStats(input: unknown): HistoricalModelStat[] {
 }
 
 function buildMetadataForCandidate(options: {
+  requestId: string;
   candidate: OrchestratedCandidate;
   task: RouteMetadata["task"];
   complexity: RouteMetadata["complexity"];
   routingConfidence: number;
-  estimatedInputTokens: number;
+  promptText: string;
+  historyText: string;
+  responseText: string;
   startedAt: number;
   fallbackAttempts: FallbackAttemptRecord[];
-  inputTokens?: number;
-  outputTokens?: number;
-  totalTokens?: number;
+  contextReport: ContextOptimizationReport;
+  providerUsage?: ProviderReportedUsage | undefined;
 }): RouteMetadata {
   const {
+    requestId,
     candidate,
     task,
     complexity,
     routingConfidence,
-    estimatedInputTokens,
+    promptText,
+    historyText,
+    responseText,
     startedAt,
     fallbackAttempts,
-    inputTokens,
-    outputTokens,
-    totalTokens,
+    contextReport,
+    providerUsage,
   } = options;
   const d = candidate.descriptor;
   const isFallback = fallbackAttempts.length > 0;
@@ -211,10 +222,30 @@ function buildMetadataForCandidate(options: {
     ? `Fallback after ${fallbackAttempts.map((a) => `${a.modelId} (${a.reason})`).join("; ")}`
     : null;
 
-  const estimatedCostUsd: number | null =
-    d.tier === "free-local" || d.tier === "free-cloud" ? 0 : null;
+  const accounting = accountTokenUsage({
+    requestId,
+    provider: d.provider,
+    modelId: d.modelId,
+    ...(task !== undefined ? { taskCategory: task } : {}),
+    routingLevel: level,
+    fallbackUsed: isFallback,
+    providerUsage,
+    promptText,
+    historyText,
+    responseText,
+  });
+
+  const pricing = resolveDescriptorPricing(d);
+  const cost = calculateModelRequestCost({
+    pricing,
+    inputTokens: accounting.inputTokens,
+    outputTokens: accounting.outputTokens,
+    cachedInputTokens: accounting.cachedInputTokens,
+    usageIsActual: accounting.isActual,
+  });
 
   return {
+    requestId,
     level,
     path: d.displayName,
     latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
@@ -228,22 +259,49 @@ function buildMetadataForCandidate(options: {
     ...(task !== undefined ? { task } : {}),
     ...(complexity !== undefined ? { complexity } : {}),
     routingConfidence,
-    estimatedInputTokens,
+    estimatedInputTokens: accounting.estimatedInputTokens,
+    promptInputTokens: accounting.promptTokens,
+    historyInputTokens: accounting.historyTokens,
+    ...(accounting.toolTokens !== null ? { toolTokens: accounting.toolTokens } : {}),
     routeReason: fallbackReason ? `${candidate.reason} ${fallbackReason}` : candidate.reason,
     ...(fallbackReason ? { fallbackAttempts, fallbackReason } : {}),
-    estimatedCostUsd,
+    estimatedCostUsd: cost.totalCostUsd,
+    costStatus: cost.status,
+    pricingClassification: cost.classification,
+    pricingVersion: cost.pricingVersion,
+    pricingSource: cost.pricingSource,
+    ...(cost.operatingCostNote ? { operatingCostNote: cost.operatingCostNote } : {}),
     ...(d.locality === "cloud"
       ? {
           cloudDataNotice: `Prompt content was sent to ${d.provider} (${d.modelId}).`,
         }
       : {}),
-    tokenUsageSource:
-      inputTokens !== undefined || outputTokens !== undefined || totalTokens !== undefined
-        ? "measured"
-        : "estimated",
-    ...(inputTokens !== undefined ? { measuredInputTokens: inputTokens } : {}),
-    ...(outputTokens !== undefined ? { measuredOutputTokens: outputTokens } : {}),
-    ...(totalTokens !== undefined ? { measuredTotalTokens: totalTokens } : {}),
+    tokenUsageSource: accounting.isActual ? "measured" : "estimated",
+    tokenMeasurementMethod: accounting.measurementMethod,
+    ...(accounting.actualInputTokens !== null
+      ? { measuredInputTokens: accounting.actualInputTokens }
+      : {}),
+    ...(accounting.actualOutputTokens !== null
+      ? { measuredOutputTokens: accounting.actualOutputTokens }
+      : {}),
+    ...(accounting.actualTotalTokens !== null
+      ? { measuredTotalTokens: accounting.actualTotalTokens }
+      : {}),
+    ...(accounting.cachedInputTokens !== null
+      ? { cachedInputTokens: accounting.cachedInputTokens }
+      : {}),
+    ...(accounting.reasoningTokens !== null ? { reasoningTokens: accounting.reasoningTokens } : {}),
+    contextOptimization: {
+      status: contextReport.status,
+      modelContextWindow: contextReport.modelContextWindow,
+      budgetTokens: contextReport.budgetTokens,
+      originalEstimatedTokens: contextReport.originalEstimatedTokens,
+      optimizedEstimatedTokens: contextReport.optimizedEstimatedTokens,
+      retainedMessagesCount: contextReport.retainedMessagesCount,
+      summarizedMessagesCount: contextReport.summarizedMessagesCount,
+      deduplicatedMessagesCount: contextReport.deduplicatedMessagesCount,
+      tokensSavedEstimate: contextReport.tokensSavedEstimate,
+    },
   };
 }
 
@@ -325,10 +383,18 @@ export async function handleEscanorChat(
     return Response.json({ message: plan.reason }, { status: plan.status });
   }
 
+  const requestId = crypto.randomUUID();
+
   if (plan.kind === "deterministic") {
     const startedAt = performance.now();
     const estimatedTokens = Math.ceil((latestPrompt.length + plan.localAnswerText.length) / 4);
+    const l0Pricing = resolveModelPricing({
+      provider: "deterministic",
+      modelId: "deterministic:l0",
+      tier: "free-local",
+    });
     const metadata: RouteMetadata = {
+      requestId,
       level: "L0",
       path: "Deterministic",
       latencyMs: Math.max(1, Math.round(performance.now() - startedAt)),
@@ -343,9 +409,19 @@ export async function handleEscanorChat(
       complexity: plan.complexity,
       routingConfidence: plan.routingConfidence,
       estimatedInputTokens: plan.estimatedInputTokens,
+      promptInputTokens: plan.estimatedInputTokens,
+      historyInputTokens: 0,
       routeReason: plan.reason,
       estimatedCostUsd: 0,
+      costStatus: "free-local",
+      pricingClassification: "free-local",
+      pricingVersion: l0Pricing.pricingVersion,
+      pricingSource: l0Pricing.pricingSource,
+      ...(l0Pricing.operatingCostDisclaimer
+        ? { operatingCostNote: l0Pricing.operatingCostDisclaimer }
+        : {}),
       tokenUsageSource: "estimated",
+      tokenMeasurementMethod: "heuristic-char-4",
     };
 
     const stream = createUIMessageStream<EscanorMessage>({
@@ -375,7 +451,16 @@ export async function handleEscanorChat(
         latestUserMessage,
       ]
     : textOnlyMessages;
-  const modelMessages = await convertToModelMessages(messagesForModel);
+
+  const historyText = messagesForModel
+    .filter((m) => m.id !== latestUserMessage.id)
+    .map((m) =>
+      m.parts
+        .filter((p) => p.type === "text")
+        .map((p) => p.text)
+        .join(" "),
+    )
+    .join("\n");
 
   const startedAt = performance.now();
   const candidates = plan.candidates.slice(0, MAX_FALLBACK_ATTEMPTS);
@@ -392,6 +477,29 @@ export async function handleEscanorChat(
       for (const candidate of candidates) {
         let emittedText = false;
         let nonRetryableFailure: string | null = null;
+        let streamedResponseText = "";
+
+        const contextResult = optimizeConversationContext({
+          messages: messagesForModel,
+          systemPrompt: SYSTEM_PROMPT + memoryContext,
+          memoryContext,
+          budget: {
+            modelContextWindow: candidate.descriptor.contextWindow ?? 8192,
+          },
+        });
+
+        if (contextResult.report.status === "exceeds-budget") {
+          fallbackAttempts.push({
+            modelId: candidate.descriptor.id,
+            provider: candidate.descriptor.provider,
+            reason:
+              contextResult.report.limitationReason ??
+              "Conversation exceeds model context window budget.",
+          });
+          continue;
+        }
+
+        const modelMessages = await convertToModelMessages(contextResult.messages);
 
         try {
           const result = streamText({
@@ -406,18 +514,19 @@ export async function handleEscanorChat(
             sendReasoning: false,
             messageMetadata: ({ part }) => {
               if (part.type !== "finish") return undefined;
-              const { inputTokens, outputTokens, totalTokens } = part.totalUsage;
               return buildMetadataForCandidate({
+                requestId,
                 candidate,
                 task: plan.task,
                 complexity: plan.complexity,
                 routingConfidence: plan.routingConfidence,
-                estimatedInputTokens: plan.estimatedInputTokens,
+                promptText: latestPrompt,
+                historyText,
+                responseText: streamedResponseText,
                 startedAt,
                 fallbackAttempts,
-                ...(inputTokens !== undefined ? { inputTokens } : {}),
-                ...(outputTokens !== undefined ? { outputTokens } : {}),
-                ...(totalTokens !== undefined ? { totalTokens } : {}),
+                contextReport: contextResult.report,
+                providerUsage: part.totalUsage,
               });
             },
           });
@@ -450,6 +559,7 @@ export async function handleEscanorChat(
             }
 
             if (value.type === "text-delta") {
+              streamedResponseText += value.delta;
               if (!emittedText) {
                 emittedText = true;
                 for (const pendingChunk of buffered) {

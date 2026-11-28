@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
 import type { ModelDescriptor } from "../l-escanor-model-types";
+import { resolveModelPricing } from "../l-escanor-pricing";
 import type {
   ModelProviderAdapter,
   ProviderDiscoveryContext,
@@ -59,7 +60,12 @@ export const openAiProviderAdapter: ModelProviderAdapter = {
               ? "Configured and explicitly authorized for paid inference."
               : "Requires OPENAI_API_KEY on server.",
         privacy: "cloud-provider",
-        costLabel: "Paid API (billing applies per token)",
+        costLabel: "Paid API (rate unknown without verified billing config)",
+        pricing: resolveModelPricing({
+          provider: "openai",
+          modelId: "gpt-4o-mini",
+          tier: "paid",
+        }),
       },
     ];
 

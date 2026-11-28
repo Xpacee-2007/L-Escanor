@@ -1,6 +1,7 @@
 import { createOllama } from "ai-sdk-ollama";
 
 import type { ModelCapability, ModelDescriptor } from "../l-escanor-model-types";
+import { resolveModelPricing } from "../l-escanor-pricing";
 import {
   fetchJsonWithTimeout,
   type ModelProviderAdapter,
@@ -198,7 +199,12 @@ export const ollamaProviderAdapter: ModelProviderAdapter = {
             ? "Installed locally in Ollama and fits within 6 GB VRAM budget."
             : `Installed locally in Ollama (~${vramEstimateGb} GB est. footprint; may offload to system RAM on 6 GB VRAM).`,
         privacy: "local-only",
-        costLabel: "$0.00 API fee (local compute)",
+        costLabel: "$0.00 API fee (local compute & electricity excluded)",
+        pricing: resolveModelPricing({
+          provider: "ollama",
+          modelId: rawName,
+          tier: "free-local",
+        }),
       });
     }
 

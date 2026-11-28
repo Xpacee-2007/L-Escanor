@@ -45,7 +45,10 @@ import { Button } from "@/components/ui/button";
 import { resolveLocally } from "@/lib/l-escanor-router";
 import { speakEscanor, stopEscanorSpeech } from "@/lib/l-escanor-voice";
 import { getHistoricalModelStats, recordPerformance } from "../lib/l-escanor-performance";
+import { recordOptimizationComparison } from "@/lib/l-escanor-analytics";
 import { chooseRoute } from "@/lib/l-escanor-policy";
+import { optimizePrompt, type PromptOptimizationMode } from "@/lib/l-escanor-prompt-optimizer";
+import { optimizeConversationContext } from "@/lib/l-escanor-context";
 import {
   DEFAULT_CLIENT_POLICY,
   readRoutingPolicyConfig,
@@ -179,15 +182,43 @@ function RoutingBadge({ metadata }: { metadata?: RouteMetadata }) {
       )}
 
       {metadata.measuredTotalTokens !== undefined && (
-        <span className="route-chip">{metadata.measuredTotalTokens} MEASURED TOKENS</span>
+        <span className="route-chip">{metadata.measuredTotalTokens} ACTUAL TOKENS</span>
       )}
 
       {metadata.measuredInputTokens !== undefined &&
         metadata.measuredOutputTokens !== undefined && (
           <span className="route-chip">
-            {metadata.measuredInputTokens} IN / {metadata.measuredOutputTokens} OUT
+            {metadata.measuredInputTokens} IN / {metadata.measuredOutputTokens} OUT (ACTUAL)
           </span>
         )}
+
+      {metadata.cachedInputTokens !== undefined && metadata.cachedInputTokens > 0 && (
+        <span className="route-chip">{metadata.cachedInputTokens} CACHED IN</span>
+      )}
+
+      {metadata.reasoningTokens !== undefined && metadata.reasoningTokens > 0 && (
+        <span className="route-chip">{metadata.reasoningTokens} REASONING</span>
+      )}
+
+      {metadata.costStatus && (
+        <span className="route-chip">
+          {metadata.costStatus === "free-local"
+            ? "$0.00 API (LOCAL)"
+            : metadata.costStatus === "free-within-quota"
+              ? "$0.00 API (FREE QUOTA)"
+              : metadata.costStatus === "unknown"
+                ? "COST: UNKNOWN"
+                : typeof metadata.estimatedCostUsd === "number"
+                  ? `COST: ${formatUsd(metadata.estimatedCostUsd)} (${metadata.costStatus.toUpperCase()})`
+                  : "COST: UNKNOWN"}
+        </span>
+      )}
+
+      {metadata.contextOptimization?.status === "optimized" && (
+        <span className="route-chip">
+          CTX OPTIMIZED (-~{metadata.contextOptimization.tokensSavedEstimate} EST. TOK)
+        </span>
+      )}
 
       {metadata.fallbackAttempts && metadata.fallbackAttempts.length > 0 && (
         <span className="route-chip">
@@ -224,6 +255,7 @@ function ChatPanelContent({
   const [activePromptTool, setActivePromptTool] = useState<PromptActiveTool>("none");
   const [inputRateInput, setInputRateInput] = useState("0");
   const [outputRateInput, setOutputRateInput] = useState("0");
+  const [optimizerMode, setOptimizerMode] = useState<PromptOptimizationMode>("balanced");
   const [builderDraft, setBuilderDraft] = useState("");
   const [recheckerDraft, setRecheckerDraft] = useState("");
   const [policy, setPolicy] = useState<RoutingPolicyConfig>(() => readRoutingPolicyConfig());
@@ -393,6 +425,39 @@ function ChatPanelContent({
     inputRateInput,
     localMessages,
     outputRateInput,
+    promptController.textInput.value,
+  ]);
+
+  const promptOptimization = useMemo(() => {
+    if (activePromptTool !== "cost") return null;
+    return optimizePrompt(promptController.textInput.value, optimizerMode);
+  }, [activePromptTool, optimizerMode, promptController.textInput.value]);
+
+  const contextFitPreview = useMemo(() => {
+    if (activePromptTool !== "cost") return null;
+    const selectedModel = availableModels.find((m) => m.id === policy.preferredModelId);
+    const windowSize = selectedModel?.contextWindow ?? 8192;
+    const previewMessages = promptController.textInput.value.trim()
+      ? [
+          ...localMessages,
+          {
+            id: "preview-user",
+            role: "user" as const,
+            parts: [{ type: "text" as const, text: promptController.textInput.value }],
+          },
+        ]
+      : localMessages;
+
+    return optimizeConversationContext({
+      messages: previewMessages,
+      systemPrompt: "",
+      budget: { modelContextWindow: windowSize },
+    });
+  }, [
+    activePromptTool,
+    availableModels,
+    localMessages,
+    policy.preferredModelId,
     promptController.textInput.value,
   ]);
   const transport = useMemo(
@@ -1189,6 +1254,117 @@ function ChatPanelContent({
                   ))}
                 </ul>
               </div>
+
+              {promptOptimization && (
+                <div className="space-y-2.5 rounded-lg border border-border bg-muted/30 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-semibold text-foreground">
+                        Prompt Optimizer ({optimizerMode} mode)
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Heuristic comparison (~chars/4). Explicit approval is required before
+                        applying.
+                      </p>
+                    </div>
+                    <div className="flex gap-1">
+                      {(["conservative", "balanced", "efficient"] as const).map((mode) => (
+                        <Button
+                          key={mode}
+                          type="button"
+                          size="sm"
+                          variant={optimizerMode === mode ? "solar" : "outline"}
+                          onClick={() => setOptimizerMode(mode)}
+                          className="h-7 px-2.5 text-[11px] capitalize"
+                        >
+                          {mode}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {promptOptimization.originalLength === 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                      Type a prompt in chat to inspect before-and-after optimization savings.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex flex-wrap gap-3 text-[11px] text-muted-foreground">
+                        <span>
+                          Original: {promptOptimization.originalLength} chars (~
+                          {promptOptimization.originalTokens} est. tok)
+                        </span>
+                        <span>
+                          Optimized: {promptOptimization.optimizedLength} chars (~
+                          {promptOptimization.optimizedTokens} est. tok)
+                        </span>
+                        <span className="font-semibold text-foreground">
+                          Reduction:{" "}
+                          {promptOptimization.reductionPercent !== null
+                            ? `${promptOptimization.reductionPercent}%`
+                            : "0%"}
+                        </span>
+                      </div>
+
+                      {promptOptimization.changed ? (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <div className="rounded-md border border-border bg-background p-2 text-xs">
+                            <p className="mb-1 text-[10px] font-bold uppercase text-muted-foreground">
+                              Original
+                            </p>
+                            <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-sans">
+                              {promptOptimization.originalPrompt}
+                            </pre>
+                          </div>
+                          <div className="rounded-md border border-solar/40 bg-background p-2 text-xs">
+                            <p className="mb-1 text-[10px] font-bold uppercase text-solar-deep dark:text-solar">
+                              Optimized preview
+                            </p>
+                            <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-sans">
+                              {promptOptimization.optimizedPrompt}
+                            </pre>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          No safe redundant text detected in {optimizerMode} mode; technical phrases
+                          preserved intact.
+                        </p>
+                      )}
+
+                      {promptOptimization.diagnostics.unclearInstructions.length > 0 && (
+                        <p className="text-[11px] text-warning">
+                          {promptOptimization.diagnostics.unclearInstructions[0]}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] text-muted-foreground">
+                          {contextFitPreview
+                            ? `Context window fit (~${contextFitPreview.report.originalEstimatedTokens} / ${contextFitPreview.report.budgetTokens} input budget): ${contextFitPreview.report.status}`
+                            : ""}
+                        </span>
+                        {promptOptimization.changed && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="solar"
+                            onClick={() => {
+                              promptController.textInput.setInput(
+                                promptOptimization.optimizedPrompt,
+                              );
+                              recordOptimizationComparison(promptOptimization);
+                              toast.success("Optimized prompt applied to composer.");
+                            }}
+                          >
+                            Apply optimized prompt
+                          </Button>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
           <div className="solar-card mb-3 rounded-xl p-3">

@@ -390,6 +390,21 @@ export function ModelHubPanel({
                       {model.quantization && <span>Quant: {model.quantization}</span>}
                       {model.parameterSizeLabel && <span>Params: {model.parameterSizeLabel}</span>}
                       <span>Cost: {model.costLabel}</span>
+                      {model.pricing &&
+                        model.pricing.inputPricePerMillion !== null &&
+                        model.pricing.outputPricePerMillion !== null && (
+                          <span>
+                            Rate: ${model.pricing.inputPricePerMillion}/1M in · $
+                            {model.pricing.outputPricePerMillion}/1M out ({model.pricing.confidence}
+                            {model.pricing.lastVerifiedDate
+                              ? `, ${model.pricing.lastVerifiedDate}`
+                              : ""}
+                            )
+                          </span>
+                        )}
+                      {model.pricing && model.pricing.confidence === "unknown" && (
+                        <span className="text-warning">Pricing unknown (not treated as free)</span>
+                      )}
                     </div>
 
                     {model.rateLimitInfo && (

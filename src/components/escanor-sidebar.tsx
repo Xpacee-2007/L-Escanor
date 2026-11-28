@@ -114,7 +114,7 @@ export function EscanorSidebar({
           >
             <Link to="/performance" onClick={onNavigate}>
               <Activity className="mr-2 size-4 text-solar-deep dark:text-solar" />
-              Performance
+              Token Analytics
             </Link>
           </Button>
           <Button

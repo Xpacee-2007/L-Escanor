@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
 import type { ModelCapability, ModelDescriptor, ModelPricingTier } from "../l-escanor-model-types";
+import { resolveModelPricing, type ModelPricingSpec } from "../l-escanor-pricing";
 import {
   fetchJsonWithTimeout,
   type ModelProviderAdapter,
@@ -23,6 +24,7 @@ type OpenRouterModelsResponse = {
     pricing?: {
       prompt?: unknown;
       completion?: unknown;
+      input_cache_read?: unknown;
     };
     top_provider?: {
       is_moderated?: unknown;
@@ -68,6 +70,42 @@ function classifyOpenRouterPricing(
   }
 
   return "unknown";
+}
+
+function parsePerMillionPrice(raw: unknown): number | null {
+  const num = typeof raw === "number" || typeof raw === "string" ? Number(raw) : Number.NaN;
+  if (!Number.isFinite(num) || num < 0) return null;
+  return Number((num * 1_000_000).toFixed(6));
+}
+
+function buildOpenRouterPricingSpec(
+  modelId: string,
+  tier: ModelPricingTier,
+  pricing: { prompt?: unknown; completion?: unknown; input_cache_read?: unknown } | undefined,
+): ModelPricingSpec {
+  if (tier === "free-cloud" || tier === "unknown" || !pricing) {
+    return resolveModelPricing({ provider: "openrouter", modelId, tier });
+  }
+
+  const inputPerMillion = parsePerMillionPrice(pricing.prompt);
+  const outputPerMillion = parsePerMillionPrice(pricing.completion);
+  const cachedPerMillion = parsePerMillionPrice(pricing.input_cache_read);
+
+  if (inputPerMillion === null || outputPerMillion === null) {
+    return resolveModelPricing({ provider: "openrouter", modelId, tier: "unknown" });
+  }
+
+  return {
+    inputPricePerMillion: inputPerMillion,
+    outputPricePerMillion: outputPerMillion,
+    cachedInputPricePerMillion: cachedPerMillion,
+    currency: "USD",
+    pricingSource: "OpenRouter /api/v1/models live catalogue",
+    lastVerifiedDate: new Date().toISOString().slice(0, 10),
+    pricingVersion: "openrouter-live-catalogue",
+    confidence: "verified",
+    classification: "paid",
+  };
 }
 
 export const openRouterProviderAdapter: ModelProviderAdapter = {
@@ -259,6 +297,7 @@ export const openRouterProviderAdapter: ModelProviderAdapter = {
           tier === "free-cloud"
             ? "Verified $0.00 pricing in OpenRouter catalogue (rate-limited)"
             : "Paid OpenRouter route",
+        pricing: buildOpenRouterPricingSpec(modelId, tier, entry.pricing),
         ...(tier === "free-cloud"
           ? {
               rateLimitInfo: "Free OpenRouter routes are subject to per-minute/daily rate limits.",

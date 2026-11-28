@@ -1,6 +1,7 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
 import type { ModelCapability, ModelDescriptor, ModelPricingTier } from "../l-escanor-model-types";
+import { resolveModelPricing } from "../l-escanor-pricing";
 import type {
   ModelProviderAdapter,
   ProviderDiscoveryContext,
@@ -122,8 +123,13 @@ export const geminiProviderAdapter: ModelProviderAdapter = {
         costLabel:
           spec.tier === "free-cloud"
             ? "Free tier (rate-limited; $0 within provider quota)"
-            : "Paid API tier",
+            : "Paid API tier (unknown account billing rate)",
         rateLimitInfo: spec.rateLimitInfo,
+        pricing: resolveModelPricing({
+          provider: "google",
+          modelId: spec.modelId,
+          tier: spec.tier,
+        }),
       };
     });
 

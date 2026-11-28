@@ -1,6 +1,9 @@
 import type { UIMessage } from "ai";
 import type { ModelLocality, ModelPricingTier, ModelProviderId } from "./l-escanor-model-types";
 
+import type { CostCalculationStatus, PricingClassification } from "./l-escanor-pricing";
+import type { TokenMeasurementMethod } from "./l-escanor-token-accounting";
+
 export type FallbackAttemptRecord = {
   modelId: string;
   provider: string;
@@ -39,11 +42,34 @@ export type RouteMetadata = {
   measuredInputTokens?: number;
   measuredOutputTokens?: number;
   measuredTotalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+  promptInputTokens?: number;
+  historyInputTokens?: number;
+  toolTokens?: number;
   tokenUsageSource?: "measured" | "estimated";
+  tokenMeasurementMethod?: TokenMeasurementMethod;
+  requestId?: string;
   routeReason?: string;
   fallbackAttempts?: FallbackAttemptRecord[];
   fallbackReason?: string;
   estimatedCostUsd?: number | null;
+  costStatus?: CostCalculationStatus;
+  pricingClassification?: PricingClassification;
+  pricingVersion?: string;
+  pricingSource?: string;
+  operatingCostNote?: string;
+  contextOptimization?: {
+    status: "within-budget" | "optimized" | "exceeds-budget";
+    modelContextWindow: number;
+    budgetTokens: number;
+    originalEstimatedTokens: number;
+    optimizedEstimatedTokens: number;
+    retainedMessagesCount: number;
+    summarizedMessagesCount: number;
+    deduplicatedMessagesCount: number;
+    tokensSavedEstimate: number;
+  };
   cloudDataNotice?: string;
 };
 

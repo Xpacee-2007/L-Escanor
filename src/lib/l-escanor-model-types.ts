@@ -1,3 +1,5 @@
+import type { ModelPricingSpec } from "./l-escanor-pricing";
+
 export type ModelProviderId = "ollama" | "google" | "openrouter" | "openai";
 
 export type ModelLocality = "local" | "cloud";
@@ -34,6 +36,7 @@ export type ModelDescriptor = {
   privacy: "local-only" | "cloud-provider";
   costLabel: string;
   rateLimitInfo?: string;
+  pricing?: ModelPricingSpec;
 };
 
 export type ProviderConnectionStatus = {
